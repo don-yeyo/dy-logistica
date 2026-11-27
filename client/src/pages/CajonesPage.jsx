@@ -237,16 +237,26 @@ export default function CajonesPage({ hojaRuta, selectedLugar, onChangeLugar }) 
     );
   }, [items]);
 
+  const existingClientIds = useMemo(() => {
+    return new Set(
+      items
+        .map((it) => Number(it.id_cliente))
+        .filter((id) => Number.isInteger(id) && id > 0)
+    );
+  }, [items]);
+
   const filteredCatalog = useMemo(() => {
     const q = clientSearch.trim().toLowerCase();
-    if (!q) return clientesCatalogo;
-    return clientesCatalogo.filter(
-      (c) =>
+    return clientesCatalogo.filter((c) => {
+      if (existingClientIds.has(Number(c.id_cliente))) return false;
+      if (!q) return true;
+      return (
         String(c.nombre || '').toLowerCase().includes(q) ||
         String(c.id_cliente || '').includes(q) ||
         String(c.codigo || '').toLowerCase().includes(q)
-    );
-  }, [clientesCatalogo, clientSearch]);
+      );
+    });
+  }, [clientesCatalogo, existingClientIds, clientSearch]);
 
   return (
     <div className="module-page page-transition">
@@ -570,7 +580,7 @@ export default function CajonesPage({ hojaRuta, selectedLugar, onChangeLugar }) 
                 <div className="dev-client-picker-list">
                   {filteredCatalog.length === 0 ? (
                     <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', textAlign: 'center', padding: '12px' }}>
-                      Sin coincidencias en catálogo. Podés cargarlo manualmente abajo.
+                      Sin otros clientes habituales disponibles para este lugar. Podés cargarlo manualmente abajo.
                     </p>
                   ) : (
                     filteredCatalog.slice(0, 60).map((cli) => (

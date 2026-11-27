@@ -466,7 +466,18 @@ export default function DevolucionesPage({ hojaRuta, selectedLugar, onChangeLuga
     setClientSearch('');
   };
 
+  const existingModalClientIds = useMemo(() => {
+    if (!clientModalLugar) return new Set();
+    const grp = grupos.find((g) => g.lugar === clientModalLugar);
+    return new Set(
+      (grp?.clientes || [])
+        .map((c) => Number(c.id_cliente))
+        .filter((id) => Number.isInteger(id) && id > 0)
+    );
+  }, [grupos, clientModalLugar]);
+
   const filteredCatalogClients = (catalogos.clientes || []).filter((c) => {
+    if (existingModalClientIds.has(Number(c.id_cliente))) return false;
     const q = clientSearch.trim().toLowerCase();
     if (!q) return true;
     return (
@@ -812,7 +823,7 @@ export default function DevolucionesPage({ hojaRuta, selectedLugar, onChangeLuga
             </div>
 
             <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-              Lugar: <strong>{clientModalLugar}</strong>
+              Clientes habituales en <strong>{clientModalLugar}</strong>
             </p>
 
             <input
@@ -827,7 +838,9 @@ export default function DevolucionesPage({ hojaRuta, selectedLugar, onChangeLuga
             <div className="dev-client-picker-list">
               {filteredCatalogClients.length === 0 ? (
                 <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', textAlign: 'center', padding: '16px' }}>
-                  No se encontraron clientes con ese filtro.
+                  {clientSearch.trim()
+                    ? 'No se encontraron clientes habituales con ese filtro.'
+                    : 'Todos los clientes habituales de este lugar ya figuran en la lista.'}
                 </p>
               ) : (
                 filteredCatalogClients.map((cli) => (

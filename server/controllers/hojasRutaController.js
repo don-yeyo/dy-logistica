@@ -8,6 +8,10 @@ const DB_BULK_UPDATE_CHUNK_SIZE = Math.max(
   parseInt(process.env.DB_BULK_UPDATE_CHUNK_SIZE || '200', 10) || 200,
   1
 );
+const CLIENTES_HABITUALES_DIAS_ATRAS = Math.max(
+  parseInt(process.env.CLIENTES_HABITUALES_DIAS_ATRAS || '180', 10) || 180,
+  1
+);
 
 function parseNonNegativeIntEnv(value, fallback) {
   const parsed = parseInt(value, 10);
@@ -686,6 +690,161 @@ async function queryDevolucionesRows(transaccionId, lugar = '') {
 }
 
 /**
+ * Obtiene únicamente los clientes habituales asociados al chofer/transportista
+ * en la hoja de ruta actual y/o historial reciente para ese lugar de entrega.
+ */
+async function queryClientesHabitualesLugar({ transaccionId, lugar = '', user = null }) {
+  const cleanLugar = String(lugar || '').trim();
+  const [hrRows] = await pool.query(
+    `SELECT Organizacionid_chofer, Organizacionid_transportista
+     FROM HOJA_DE_RUTA
+     WHERE Transaccionid = ?
+     LIMIT 1`,
+    [transaccionId]
+  );
+
+  const hrMeta = hrRows?.[0] || {};
+  const orgIds = Array.from(
+    new Set(
+      [hrMeta.Organizacionid_chofer, hrMeta.Organizacionid_transportista, user?.organizacion_id]
+        .map((id) => Number(id))
+        .filter((id) => Number.isInteger(id) && id > 0)
+    )
+  );
+
+  if (!cleanLugar) {
+    const [legacyRows] = await pool.query(
+      `SELECT
+         o.Organizacionid AS id_cliente,
+         o.Codigo AS codigo,
+         o.Nombre AS nombre,
+         1 AS en_hoja_actual
+       FROM (
+         SELECT e.Organizacionidoperador AS org_id
+         FROM HOJA_RUTA_ETAPA e
+         WHERE e.Transaccionid_hoja_de_ruta = ?
+           AND e.Organizacionidoperador IS NOT NULL
+         UNION ALL
+         SELECT r.Organizacioniddestinatarioremito AS org_id
+         FROM HOJA_RUTA_ETAPA e
+         INNER JOIN HOJA_RUTA_ITEM_REMITO ir ON ir.Id_etapa = e.Id_etapa
+         INNER JOIN REMITO r ON r.Id_transaccion_remito = ir.Id_transaccion_remito
+         WHERE e.Transaccionid_hoja_de_ruta = ?
+           AND r.Organizacioniddestinatarioremito IS NOT NULL
+         UNION ALL
+         SELECT de.id_cliente AS org_id
+         FROM HOJA_RUTA_ETAPA e
+         INNER JOIN REMITO_DEVOLUCIONES de
+           ON CAST(de.id_etapa AS CHAR) COLLATE utf8mb4_0900_ai_ci = e.Id_etapa COLLATE utf8mb4_0900_ai_ci
+         WHERE e.Transaccionid_hoja_de_ruta = ?
+           AND de.id_cliente IS NOT NULL
+       ) u
+       INNER JOIN ORGANIZACION o ON o.Organizacionid = u.org_id
+       WHERE o.Activo = '1' OR o.Activo = 1 OR o.Activo IS NULL
+       GROUP BY o.Organizacionid, o.Codigo, o.Nombre
+       ORDER BY o.Nombre ASC`,
+      [transaccionId, transaccionId, transaccionId]
+    );
+
+    return (legacyRows || []).map((r) => ({
+      id_cliente: r.id_cliente,
+      codigo: r.codigo,
+      nombre: r.nombre,
+      en_hoja_actual: Boolean(r.en_hoja_actual)
+    }));
+  }
+
+  const subqueries = [
+    `SELECT e.Organizacionidoperador AS org_id, 1 AS en_hoja_actual
+     FROM HOJA_RUTA_ETAPA e
+     WHERE e.Transaccionid_hoja_de_ruta = ?
+       AND TRIM(e.Direccionentrega) COLLATE utf8mb4_0900_ai_ci = ? COLLATE utf8mb4_0900_ai_ci
+       AND e.Organizacionidoperador IS NOT NULL`,
+    `SELECT r.Organizacioniddestinatarioremito AS org_id, 1 AS en_hoja_actual
+     FROM HOJA_RUTA_ETAPA e
+     INNER JOIN HOJA_RUTA_ITEM_REMITO ir ON ir.Id_etapa = e.Id_etapa
+     INNER JOIN REMITO r ON r.Id_transaccion_remito = ir.Id_transaccion_remito
+     WHERE e.Transaccionid_hoja_de_ruta = ?
+       AND TRIM(e.Direccionentrega) COLLATE utf8mb4_0900_ai_ci = ? COLLATE utf8mb4_0900_ai_ci
+       AND r.Organizacioniddestinatarioremito IS NOT NULL`,
+    `SELECT de.id_cliente AS org_id, 1 AS en_hoja_actual
+     FROM HOJA_RUTA_ETAPA e
+     INNER JOIN REMITO_DEVOLUCIONES de
+       ON CAST(de.id_etapa AS CHAR) COLLATE utf8mb4_0900_ai_ci = e.Id_etapa COLLATE utf8mb4_0900_ai_ci
+     WHERE e.Transaccionid_hoja_de_ruta = ?
+       AND TRIM(e.Direccionentrega) COLLATE utf8mb4_0900_ai_ci = ? COLLATE utf8mb4_0900_ai_ci
+       AND de.id_cliente IS NOT NULL`
+  ];
+
+  const params = [
+    transaccionId,
+    cleanLugar,
+    transaccionId,
+    cleanLugar,
+    transaccionId,
+    cleanLugar
+  ];
+
+  if (orgIds.length > 0) {
+    const orgPlaceholders = orgIds.map(() => '?').join(',');
+    subqueries.push(
+      `SELECT e.Organizacionidoperador AS org_id, 0 AS en_hoja_actual
+       FROM HOJA_RUTA_ETAPA e
+       INNER JOIN HOJA_DE_RUTA h ON h.Transaccionid = e.Transaccionid_hoja_de_ruta
+       WHERE TRIM(e.Direccionentrega) COLLATE utf8mb4_0900_ai_ci = ? COLLATE utf8mb4_0900_ai_ci
+         AND h.Fecha >= DATE_SUB(CURDATE(), INTERVAL ? DAY)
+         AND (h.Organizacionid_chofer IN (${orgPlaceholders}) OR h.Organizacionid_transportista IN (${orgPlaceholders}))
+         AND e.Organizacionidoperador IS NOT NULL`,
+      `SELECT r.Organizacioniddestinatarioremito AS org_id, 0 AS en_hoja_actual
+       FROM HOJA_RUTA_ETAPA e
+       INNER JOIN HOJA_DE_RUTA h ON h.Transaccionid = e.Transaccionid_hoja_de_ruta
+       INNER JOIN HOJA_RUTA_ITEM_REMITO ir ON ir.Id_etapa = e.Id_etapa
+       INNER JOIN REMITO r ON r.Id_transaccion_remito = ir.Id_transaccion_remito
+       WHERE TRIM(e.Direccionentrega) COLLATE utf8mb4_0900_ai_ci = ? COLLATE utf8mb4_0900_ai_ci
+         AND h.Fecha >= DATE_SUB(CURDATE(), INTERVAL ? DAY)
+         AND (h.Organizacionid_chofer IN (${orgPlaceholders}) OR h.Organizacionid_transportista IN (${orgPlaceholders}))
+         AND r.Organizacioniddestinatarioremito IS NOT NULL`,
+      `SELECT de.id_cliente AS org_id, 0 AS en_hoja_actual
+       FROM HOJA_RUTA_ETAPA e
+       INNER JOIN HOJA_DE_RUTA h ON h.Transaccionid = e.Transaccionid_hoja_de_ruta
+       INNER JOIN REMITO_DEVOLUCIONES de
+         ON CAST(de.id_etapa AS CHAR) COLLATE utf8mb4_0900_ai_ci = e.Id_etapa COLLATE utf8mb4_0900_ai_ci
+       WHERE TRIM(e.Direccionentrega) COLLATE utf8mb4_0900_ai_ci = ? COLLATE utf8mb4_0900_ai_ci
+         AND h.Fecha >= DATE_SUB(CURDATE(), INTERVAL ? DAY)
+         AND (h.Organizacionid_chofer IN (${orgPlaceholders}) OR h.Organizacionid_transportista IN (${orgPlaceholders}))
+         AND de.id_cliente IS NOT NULL`
+    );
+
+    for (let i = 0; i < 3; i += 1) {
+      params.push(cleanLugar, CLIENTES_HABITUALES_DIAS_ATRAS, ...orgIds, ...orgIds);
+    }
+  }
+
+  const [rows] = await pool.query(
+    `SELECT
+       o.Organizacionid AS id_cliente,
+       o.Codigo AS codigo,
+       o.Nombre AS nombre,
+       MAX(u.en_hoja_actual) AS en_hoja_actual
+     FROM (
+       ${subqueries.join('\n       UNION ALL\n       ')}
+     ) u
+     INNER JOIN ORGANIZACION o ON o.Organizacionid = u.org_id
+     WHERE o.Activo = '1' OR o.Activo = 1 OR o.Activo IS NULL
+     GROUP BY o.Organizacionid, o.Codigo, o.Nombre
+     ORDER BY en_hoja_actual DESC, o.Nombre ASC`,
+    params
+  );
+
+  return (rows || []).map((r) => ({
+    id_cliente: r.id_cliente,
+    codigo: r.codigo,
+    nombre: r.nombre,
+    en_hoja_actual: Boolean(r.en_hoja_actual)
+  }));
+}
+
+/**
  * Sección 4.2.2: Obtener devoluciones de la hoja de ruta (opcionalmente filtradas por lugar) y catálogos reales.
  */
 async function getDevolucionesByTransaccion(req, res) {
@@ -713,13 +872,11 @@ async function getDevolucionesByTransaccion(req, res) {
        WHERE Activo = '1' OR Activo = 1 OR Activo IS NULL
        ORDER BY Nombre ASC`
     );
-    const [clientes] = await pool.query(
-      `SELECT Organizacionid AS id_cliente, Codigo AS codigo, Nombre AS nombre
-       FROM ORGANIZACION
-       WHERE Activo = '1' OR Activo = 1 OR Activo IS NULL
-       ORDER BY Nombre ASC
-       LIMIT 600`
-    );
+    const clientes = await queryClientesHabitualesLugar({
+      transaccionId: hojaRuta.Transaccionid,
+      lugar: cleanLugar,
+      user: req.user
+    });
     const [motivos] = await pool.query(
       `SELECT CAST(TRIM(Codigo) AS UNSIGNED) AS id_motivo, TRIM(Codigo) AS codigo, TRIM(Descripcion) AS descripcion
        FROM MOTIVO_DIFERENCIA
@@ -1114,13 +1271,11 @@ async function getCajonesByTransaccion(req, res) {
     }
 
     const items = await queryCajonesGrouped(hojaRuta.Transaccionid, cleanLugar);
-    const [clientesCatalogo] = await pool.query(
-      `SELECT Organizacionid AS id_cliente, Codigo AS codigo, Nombre AS nombre
-       FROM ORGANIZACION
-       WHERE Activo = '1' OR Activo = 1 OR Activo IS NULL
-       ORDER BY Nombre ASC
-       LIMIT 600`
-    );
+    const clientesCatalogo = await queryClientesHabitualesLugar({
+      transaccionId: hojaRuta.Transaccionid,
+      lugar: cleanLugar,
+      user: req.user
+    });
 
     return res.json({
       ok: true,
