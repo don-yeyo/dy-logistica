@@ -1,5 +1,15 @@
 import React from 'react';
-import { MapPin, Calendar, Camera, FileText, CheckCircle2, AlertCircle, Clock, ChevronRight, History } from 'lucide-react';
+import {
+  MapPin,
+  Calendar,
+  Camera,
+  PenTool,
+  CheckCircle2,
+  AlertCircle,
+  Clock,
+  ChevronRight,
+  History
+} from 'lucide-react';
 
 const STATUS_CONFIG = {
   PENDIENTE: {
@@ -13,7 +23,7 @@ const STATUS_CONFIG = {
     className: 'FIRMADO_CLIENTE'
   },
   FIRMADO_INTERMEDIARIO: {
-    label: 'Firmado (Intermediario)',
+    label: 'Firmado (Distribuidor / Interm.)',
     icon: CheckCircle2,
     className: 'FIRMADO_INTERMEDIARIO'
   },
@@ -29,43 +39,8 @@ const STATUS_CONFIG = {
   }
 };
 
-const EJEMPLAR_SHORT = {
-  ORIGINAL: 'Orig.',
-  DUPLICADO: 'Duplic.',
-  TRIPLICADO: 'Triplic.',
-  CUATRIPLICADO: 'Cuatrip.',
-  RECEPCION_VALORIZADA: 'Recep. Val.',
-  OTRO: 'Otro'
-};
-
-function formatEjemplarTag(ej) {
-  const name = EJEMPLAR_SHORT[ej.ejemplar] || ej.ejemplar;
-  if (ej.no_firmado) return `${name} · Sin firma`;
-  if (ej.firmado_cliente && ej.firmado_intermediario) return `${name} · Cliente + Interm.`;
-  if (ej.firmado_cliente) return `${name} · Cliente`;
-  if (ej.firmado_intermediario) return `${name} · Interm.`;
-  return name;
-}
-
 export default function RemitoCard({ remito, onSelect }) {
-  const ejemplaresList = Array.isArray(remito.ejemplares) ? remito.ejemplares : [];
-  const regCount =
-    remito.ejemplares_registrados !== undefined ? Number(remito.ejemplares_registrados) : ejemplaresList.length;
-  const espCount =
-    remito.ejemplares_esperados !== undefined ? Number(remito.ejemplares_esperados) : 2;
-  const isPendiente =
-    remito.pendiente_ejemplares !== undefined
-      ? Boolean(remito.pendiente_ejemplares)
-      : remito.estado_firma === 'PENDIENTE';
-
-  const baseStatus = STATUS_CONFIG[remito.estado_firma] || STATUS_CONFIG.PENDIENTE;
-  const statusInfo = isPendiente
-    ? {
-        label: `Pendiente (${regCount}/${espCount} ej.)`,
-        icon: Clock,
-        className: 'PENDIENTE'
-      }
-    : baseStatus;
+  const statusInfo = STATUS_CONFIG[remito.estado_firma] || STATUS_CONFIG.PENDIENTE;
   const StatusIcon = statusInfo.icon;
 
   let formattedDate = remito.finne_Fecha || '';
@@ -116,22 +91,21 @@ export default function RemitoCard({ remito, onSelect }) {
         </div>
       </div>
 
-      {ejemplaresList.length > 0 && (
-        <div className="remito-ejemplares-chips">
-          {ejemplaresList.map((ej) => (
-            <span key={ej.ejemplar} className="remito-ejemplar-pill">
-              <FileText size={11} />
-              <span>{formatEjemplarTag(ej)}</span>
-            </span>
-          ))}
-        </div>
-      )}
-
       <div className="remito-footer-meta">
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
           {(remito.foto_sharepoint_url || remito.foto_url) && (
             <span style={{ color: '#059669', display: 'flex', alignItems: 'center', gap: '3px', fontWeight: 600 }}>
               <Camera size={14} /> Foto
+            </span>
+          )}
+          {remito.firma_digital_base64 && (
+            <span style={{ color: '#0284c7', display: 'flex', alignItems: 'center', gap: '3px', fontWeight: 600 }}>
+              <PenTool size={14} /> Firma Digital
+            </span>
+          )}
+          {remito.firma_receptor_dni && (
+            <span style={{ color: 'var(--text-muted)', fontSize: '0.76rem', fontWeight: 600 }}>
+              DNI: {remito.firma_receptor_dni}
             </span>
           )}
         </div>

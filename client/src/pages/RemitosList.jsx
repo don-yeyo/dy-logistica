@@ -125,9 +125,7 @@ export default function RemitosList({
 
   const stats = useMemo(() => {
     const total = filteredRemitos.length;
-    const pendientes = filteredRemitos.filter((r) =>
-      r.pendiente_ejemplares !== undefined ? r.pendiente_ejemplares : r.estado_firma === 'PENDIENTE'
-    ).length;
+    const pendientes = filteredRemitos.filter((r) => !r.estado_firma || r.estado_firma === 'PENDIENTE').length;
     const completados = total - pendientes;
     return { total, pendientes, completados };
   }, [filteredRemitos]);

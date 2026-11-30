@@ -4,6 +4,7 @@ import { submitControlRemito, uploadFotoRemito } from '../services/api';
 import { queuePendingControl } from '../services/offlineStorage';
 import { getHojaRutaDraft, patchRemitoItemDraft } from '../services/draftStorage';
 import { dataUrlToFile, isConnectivityError } from '../services/draftSaver';
+import { getRemitoValidationRules } from '../config/remitosConfig';
 import { useAuth } from '../config/AuthContext';
 import CameraCapture from '../components/CameraCapture';
 import SignaturePad from '../components/SignaturePad';
@@ -12,158 +13,117 @@ import AlertModal from '../components/AlertModal';
 import {
   Building2,
   Truck,
-  XCircle,
   MapPin,
   Calendar,
-  FileText,
   CheckCircle2,
   Check,
-  Trash2,
-  RefreshCw
+  AlertTriangle,
+  Info,
+  RefreshCw,
+  UserCheck
 } from 'lucide-react';
 
-const EJEMPLARES = [
-  { key: 'ORIGINAL', label: 'Original', fullLabel: 'Original', short: 'Orig.' },
-  { key: 'DUPLICADO', label: 'Duplic.', fullLabel: 'Duplicado', short: 'Duplic.' },
-  { key: 'TRIPLICADO', label: 'Triplic.', fullLabel: 'Triplicado', short: 'Triplic.' },
-  { key: 'CUATRIPLICADO', label: 'Cuatrip.', fullLabel: 'Cuatriplicado', short: 'Cuatrip.' },
-  { key: 'RECEPCION_VALORIZADA', label: 'Recep.', subLabel: 'Val.', fullLabel: 'Recepción Valorizada', short: 'Recep. Val.' },
-  { key: 'OTRO', label: 'Otro', fullLabel: 'Otro', short: 'Otro' }
-];
+const DNI_REGEX = /^\d{6,12}$/;
 
-function createEmptyEjemplar(key) {
+const ESTADO_LABELS = {
+  PENDIENTE: 'Pendiente',
+  FIRMADO_CLIENTE: 'Firmado (Cliente)',
+  FIRMADO_INTERMEDIARIO: 'Firmado (Distribuidor / Intermediario)',
+  FIRMADO_AMBOS: 'Firmado (Ambos)',
+  NO_FIRMADO: 'Sin firma'
+};
+
+function buildInitialControl(remito) {
+  const firstEj = Array.isArray(remito.ejemplares) && remito.ejemplares.length > 0 ? remito.ejemplares[0] : null;
+  const anyCliente =
+    Boolean(remito.tiene_firma_cliente) ||
+    remito.estado_firma === 'FIRMADO_CLIENTE' ||
+    remito.estado_firma === 'FIRMADO_AMBOS' ||
+    Boolean(firstEj?.firmado_cliente);
+  const anyInterm =
+    Boolean(remito.tiene_firma_intermediario) ||
+    remito.estado_firma === 'FIRMADO_INTERMEDIARIO' ||
+    remito.estado_firma === 'FIRMADO_AMBOS' ||
+    Boolean(firstEj?.firmado_intermediario);
+
   return {
-    ejemplar: key,
-    firmado_cliente: false,
-    firmado_intermediario: false,
-    no_firmado: false,
-    observaciones: '',
-    foto_url: null,
-    foto_sharepoint_url: null,
-    foto_nombre_archivo: null,
-    firma_digital_base64: null,
-    firma_receptor_aclaracion: '',
-    firma_receptor_dni: '',
+    firmado_cliente: anyCliente,
+    firmado_intermediario: anyInterm,
+    observaciones: remito.observaciones || firstEj?.observaciones || '',
+    foto_url: remito.foto_url || firstEj?.foto_url || null,
+    foto_sharepoint_url: remito.foto_sharepoint_url || firstEj?.foto_sharepoint_url || null,
+    foto_nombre_archivo: remito.foto_nombre_archivo || firstEj?.foto_nombre_archivo || null,
+    firma_digital_base64: remito.firma_digital_base64 || firstEj?.firma_digital_base64 || null,
+    firma_receptor_aclaracion: remito.firma_receptor_aclaracion || firstEj?.firma_receptor_aclaracion || '',
+    firma_receptor_dni: remito.firma_receptor_dni || firstEj?.firma_receptor_dni || '',
     capturedPhoto: null
   };
 }
 
-function buildInitialEjemplares(remito) {
-  const map = {};
-
-  if (Array.isArray(remito.ejemplares) && remito.ejemplares.length > 0) {
-    for (const ej of remito.ejemplares) {
-      if (!ej?.ejemplar) continue;
-      map[ej.ejemplar] = {
-        ejemplar: ej.ejemplar,
-        firmado_cliente: Boolean(ej.firmado_cliente),
-        firmado_intermediario: Boolean(ej.firmado_intermediario),
-        no_firmado: Boolean(ej.no_firmado),
-        observaciones: ej.observaciones || '',
-        foto_url: ej.foto_url || null,
-        foto_sharepoint_url: ej.foto_sharepoint_url || null,
-        foto_nombre_archivo: ej.foto_nombre_archivo || null,
-        firma_digital_base64: ej.firma_digital_base64 || null,
-        firma_receptor_aclaracion: ej.firma_receptor_aclaracion || '',
-        firma_receptor_dni: ej.firma_receptor_dni || '',
-        capturedPhoto: null
-      };
-    }
-    return map;
-  }
-
-  if (remito.estado_firma && remito.estado_firma !== 'PENDIENTE') {
-    const key = remito.ejemplar || 'ORIGINAL';
-    map[key] = {
-      ejemplar: key,
-      firmado_cliente:
-        Boolean(remito.tiene_firma_cliente) ||
-        remito.estado_firma === 'FIRMADO_CLIENTE' ||
-        remito.estado_firma === 'FIRMADO_AMBOS',
-      firmado_intermediario:
-        Boolean(remito.tiene_firma_intermediario) ||
-        remito.estado_firma === 'FIRMADO_INTERMEDIARIO' ||
-        remito.estado_firma === 'FIRMADO_AMBOS',
-      no_firmado: remito.estado_firma === 'NO_FIRMADO',
-      observaciones: remito.observaciones || '',
-      foto_url: remito.foto_url || null,
-      foto_sharepoint_url: remito.foto_sharepoint_url || null,
-      foto_nombre_archivo: remito.foto_nombre_archivo || null,
-      firma_digital_base64: remito.firma_digital_base64 || null,
-      firma_receptor_aclaracion: remito.firma_receptor_aclaracion || '',
-      firma_receptor_dni: remito.firma_receptor_dni || '',
-      capturedPhoto: null
-    };
-    return map;
-  }
-
-  return map;
-}
-
-function serializeEjemplaresMap(ejemplaresMap = {}) {
-  const out = {};
-  for (const item of EJEMPLARES) {
-    const ej = ejemplaresMap[item.key];
-    if (!ej) continue;
-    out[item.key] = {
-      ejemplar: ej.ejemplar || item.key,
-      firmado_cliente: Boolean(ej.firmado_cliente),
-      firmado_intermediario: Boolean(ej.firmado_intermediario),
-      no_firmado: Boolean(ej.no_firmado),
-      observaciones: ej.observaciones || '',
-      foto_url: ej.foto_url || null,
-      foto_sharepoint_url: ej.foto_sharepoint_url || null,
-      foto_nombre_archivo: ej.foto_nombre_archivo || null,
-      firma_digital_base64: ej.firma_digital_base64 || null,
-      firma_receptor_aclaracion: ej.firma_receptor_aclaracion || '',
-      firma_receptor_dni: ej.firma_receptor_dni || '',
-      capturedPhotoDataUrl: ej.capturedPhoto?.dataUrl || ej.capturedPhotoDataUrl || null
-    };
-  }
-  return out;
-}
-
-function serializeRemitoSnapshot(ejemplaresMap) {
+function serializeControlSnapshot(ctrl) {
   return {
-    ejemplaresMap: serializeEjemplaresMap(ejemplaresMap)
+    control: {
+      firmado_cliente: Boolean(ctrl.firmado_cliente),
+      firmado_intermediario: Boolean(ctrl.firmado_intermediario),
+      observaciones: ctrl.observaciones || '',
+      foto_url: ctrl.foto_url || null,
+      foto_sharepoint_url: ctrl.foto_sharepoint_url || null,
+      foto_nombre_archivo: ctrl.foto_nombre_archivo || null,
+      firma_digital_base64: ctrl.firma_digital_base64 || null,
+      firma_receptor_aclaracion: ctrl.firma_receptor_aclaracion || '',
+      firma_receptor_dni: ctrl.firma_receptor_dni || '',
+      capturedPhotoDataUrl: ctrl.capturedPhoto?.dataUrl || null
+    }
   };
 }
 
-function hydrateDraftEjemplares(ejemplaresMap = {}, legacySignatureInfo = null) {
-  const out = {};
-  const entries = Object.entries(ejemplaresMap);
-  entries.forEach(([k, ej], idx) => {
-    if (!ej) return;
-    const useLegacySig =
-      idx === 0 &&
-      !ej.firma_digital_base64 &&
-      Boolean(legacySignatureInfo?.firma_digital_base64);
-    out[k] = {
-      ...createEmptyEjemplar(k),
-      ...ej,
-      firma_digital_base64: useLegacySig
-        ? legacySignatureInfo.firma_digital_base64
-        : ej.firma_digital_base64 || null,
-      firma_receptor_aclaracion: useLegacySig
-        ? legacySignatureInfo.firma_receptor_aclaracion || ''
-        : ej.firma_receptor_aclaracion || '',
-      firma_receptor_dni: useLegacySig
-        ? legacySignatureInfo.firma_receptor_dni || ''
-        : ej.firma_receptor_dni || '',
-      capturedPhoto: ej.capturedPhotoDataUrl ? { dataUrl: ej.capturedPhotoDataUrl } : null
+function hydrateSavedControl(savedDraft, fallbackControl) {
+  if (!savedDraft) return fallbackControl;
+
+  if (savedDraft.control) {
+    const c = savedDraft.control;
+    return {
+      ...fallbackControl,
+      ...c,
+      capturedPhoto: c.capturedPhotoDataUrl ? { dataUrl: c.capturedPhotoDataUrl } : null
     };
-  });
-  return out;
+  }
+
+  // Compatibilidad con borradores previos con estructura ejemplaresMap
+  if (savedDraft.ejemplaresMap) {
+    const list = Object.values(savedDraft.ejemplaresMap).filter(Boolean);
+    if (list.length > 0) {
+      const first = list[0];
+      const legacySig = savedDraft.signatureInfo || {};
+      return {
+        ...fallbackControl,
+        firmado_cliente: list.some((e) => Boolean(e.firmado_cliente)),
+        firmado_intermediario: list.some((e) => Boolean(e.firmado_intermediario)),
+        observaciones: first.observaciones || fallbackControl.observaciones,
+        foto_url: first.foto_url || null,
+        foto_sharepoint_url: first.foto_sharepoint_url || null,
+        foto_nombre_archivo: first.foto_nombre_archivo || null,
+        firma_digital_base64: first.firma_digital_base64 || legacySig.firma_digital_base64 || null,
+        firma_receptor_aclaracion:
+          first.firma_receptor_aclaracion || legacySig.firma_receptor_aclaracion || '',
+        firma_receptor_dni: first.firma_receptor_dni || legacySig.firma_receptor_dni || '',
+        capturedPhoto: first.capturedPhotoDataUrl ? { dataUrl: first.capturedPhotoDataUrl } : null
+      };
+    }
+  }
+
+  return fallbackControl;
 }
 
 export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onBack, onSaved }) {
   const { user, refreshPendingCount } = useAuth();
   const initialSnapshotRef = useRef('');
-  const panelRefs = useRef({});
   const containerRef = useRef(null);
+  const rules = getRemitoValidationRules();
 
-  const [ejemplaresMap, setEjemplaresMap] = useState(() => buildInitialEjemplares(remito));
+  const [control, setControl] = useState(() => buildInitialControl(remito));
   const [saving, setSaving] = useState(false);
+  const [confirmOverwriteOpen, setConfirmOverwriteOpen] = useState(false);
   const [successModal, setSuccessModal] = useState(false);
   const [errorMessage, setErrorMessage] = useState(null);
 
@@ -177,21 +137,15 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
   }, [remito?.id]);
 
   useEffect(() => {
-    const baseMap = buildInitialEjemplares(remito);
-    initialSnapshotRef.current = JSON.stringify(serializeRemitoSnapshot(baseMap));
+    const base = buildInitialControl(remito);
+    initialSnapshotRef.current = JSON.stringify(serializeControlSnapshot(base));
 
     const savedDraft =
-      getHojaRutaDraft(user?.email, hojaRuta?.Transaccionid, selectedLugar).remitos?.byRemitoId?.[String(remito.id)];
+      getHojaRutaDraft(user?.email, hojaRuta?.Transaccionid, selectedLugar).remitos?.byRemitoId?.[
+        String(remito.id)
+      ];
 
-    if (savedDraft) {
-      const hydratedMap = hydrateDraftEjemplares(
-        savedDraft.ejemplaresMap || {},
-        savedDraft.signatureInfo || null
-      );
-      setEjemplaresMap(hydratedMap);
-    } else {
-      setEjemplaresMap(baseMap);
-    }
+    setControl(hydrateSavedControl(savedDraft, base));
   }, [remito, user?.email, hojaRuta?.Transaccionid, selectedLugar]);
 
   useEffect(() => {
@@ -209,9 +163,9 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
   }, [hojaRuta?.Transaccionid, selectedLugar, onSaved, remito]);
 
   const syncRemitoDraft = useCallback(
-    (nextMap) => {
+    (nextControl) => {
       if (!user?.email || !hojaRuta?.Transaccionid || !remito?.id) return;
-      const snapshot = serializeRemitoSnapshot(nextMap);
+      const snapshot = serializeControlSnapshot(nextControl);
       const changed = JSON.stringify(snapshot) !== initialSnapshotRef.current;
 
       if (changed) {
@@ -223,7 +177,7 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
             remitoId: remito.id,
             comprobante: remito.finne_Comprobante || null,
             id_etapa: remito.id_etapa || null,
-            ejemplaresMap: snapshot.ejemplaresMap
+            control: snapshot.control
           },
           selectedLugar
         );
@@ -234,186 +188,97 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
     [user?.email, hojaRuta?.Transaccionid, selectedLugar, remito?.id, remito?.finne_Comprobante, remito?.id_etapa]
   );
 
+  const updateControl = (patchOrUpdater) => {
+    setControl((prev) => {
+      const next =
+        typeof patchOrUpdater === 'function' ? patchOrUpdater(prev) : { ...prev, ...patchOrUpdater };
+      syncRemitoDraft(next);
+      return next;
+    });
+  };
+
   let formattedDate = remito.finne_Fecha || '';
   if (formattedDate.includes('T')) {
     formattedDate = formattedDate.split('T')[0];
   }
 
-  const orderedEjemplares = EJEMPLARES.filter((item) => Boolean(ejemplaresMap[item.key])).map(
-    (item) => ({ ...item, data: ejemplaresMap[item.key] })
+  const yaRegistrado = Boolean(
+    remito.ya_registrado || (remito.estado_firma && remito.estado_firma !== 'PENDIENTE')
+  );
+  const esDeOtraHr = Boolean(
+    remito.hoja_ruta_transaccion_id &&
+      hojaRuta?.Transaccionid &&
+      Number(remito.hoja_ruta_transaccion_id) !== Number(hojaRuta.Transaccionid)
   );
 
-  const handleSelectOrAddEjemplar = (key) => {
-    const cur = ejemplaresMap[key];
-    if (!cur) {
-      const hadExisting = Object.keys(ejemplaresMap).length > 0;
-      const nextMap = {
-        ...ejemplaresMap,
-        [key]: createEmptyEjemplar(key)
-      };
-      setEjemplaresMap(nextMap);
-      syncRemitoDraft(nextMap);
-      if (hadExisting) {
-        requestAnimationFrame(() => {
-          panelRefs.current[key]?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        });
-      }
+  const hasSigner = Boolean(control.firmado_cliente || control.firmado_intermediario);
+  const hasPhoto = Boolean(control.capturedPhoto?.dataUrl || control.foto_sharepoint_url || control.foto_url);
+  const hasSignature = Boolean(control.firma_digital_base64);
+  const hasValidDni = DNI_REGEX.test(String(control.firma_receptor_dni || '').trim());
+
+  const missingRequirements = [];
+  if (!hasSigner) missingRequirements.push('Firmante (Cliente y/o Distribuidor)');
+  if (rules.requirePhoto && !hasPhoto) missingRequirements.push('Foto del remito físico');
+  if (rules.requireSignature && !hasSignature) missingRequirements.push('Firma digital en pantalla');
+  if (rules.requireDni && !hasValidDni) missingRequirements.push('DNI numérico (6 a 12 dígitos)');
+
+  const canConfirm = missingRequirements.length === 0;
+
+  const executeSave = async () => {
+    if (!canConfirm) {
+      setErrorMessage(`Completá los requisitos obligatorios: ${missingRequirements.join(', ')}.`);
       return;
-    }
-
-    const isEmpty =
-      !cur.firmado_cliente &&
-      !cur.firmado_intermediario &&
-      !cur.no_firmado &&
-      !String(cur.observaciones || '').trim() &&
-      !cur.capturedPhoto &&
-      !cur.foto_url &&
-      !cur.foto_sharepoint_url &&
-      !cur.firma_digital_base64 &&
-      !String(cur.firma_receptor_aclaracion || '').trim() &&
-      !String(cur.firma_receptor_dni || '').trim();
-
-    if (isEmpty) {
-      handleRemoveEjemplar(key);
-    } else {
-      panelRefs.current[key]?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }
-  };
-
-  const handleRemoveEjemplar = (key) => {
-    const nextMap = { ...ejemplaresMap };
-    delete nextMap[key];
-    setEjemplaresMap(nextMap);
-    syncRemitoDraft(nextMap);
-  };
-
-  const updateEjemplar = (key, updater) => {
-    if (!key) return;
-    const cur = ejemplaresMap[key];
-    if (!cur) return;
-    const updated = typeof updater === 'function' ? updater(cur) : { ...cur, ...updater };
-    const nextMap = {
-      ...ejemplaresMap,
-      [key]: updated
-    };
-    setEjemplaresMap(nextMap);
-    syncRemitoDraft(nextMap);
-  };
-
-  const handleToggleSigner = (key, signer) => {
-    updateEjemplar(key, (cur) => {
-      if (signer === 'NO_FIRMADO') {
-        const nextNoFirma = !cur.no_firmado;
-        return {
-          ...cur,
-          no_firmado: nextNoFirma,
-          firmado_cliente: nextNoFirma ? false : cur.firmado_cliente,
-          firmado_intermediario: nextNoFirma ? false : cur.firmado_intermediario
-        };
-      }
-      if (signer === 'CLIENTE') {
-        const nextCliente = !cur.firmado_cliente;
-        return {
-          ...cur,
-          firmado_cliente: nextCliente,
-          no_firmado: nextCliente ? false : cur.no_firmado
-        };
-      }
-      const nextInterm = !cur.firmado_intermediario;
-      return {
-        ...cur,
-        firmado_intermediario: nextInterm,
-        no_firmado: nextInterm ? false : cur.no_firmado
-      };
-    });
-  };
-
-  const handleSave = async () => {
-    if (orderedEjemplares.length === 0) {
-      setErrorMessage('Seleccioná al menos un ejemplar recibido (Original, Duplicado, Triplicado, Cuatriplicado, etc.).');
-      return;
-    }
-
-    for (const item of orderedEjemplares) {
-      const d = item.data;
-      if (!d.no_firmado && !d.firmado_cliente && !d.firmado_intermediario) {
-        panelRefs.current[item.key]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        setErrorMessage(
-          `En el ejemplar "${item.fullLabel}" debés marcar al menos un firmante (Cliente, Intermediario o ambos) o "No Firmado".`
-        );
-        return;
-      }
     }
 
     try {
       setSaving(true);
-      const serializedEjemplares = [];
+      let fotoUrl = control.foto_url || null;
+      let fotoSharepointUrl = control.foto_sharepoint_url || null;
+      let fotoNombreArchivo = control.foto_nombre_archivo || null;
 
-      for (const item of orderedEjemplares) {
-        const d = item.data;
-        let fotoUrl = d.foto_url || null;
-        let fotoSharepointUrl = d.foto_sharepoint_url || null;
-        let fotoNombreArchivo = d.foto_nombre_archivo || null;
+      const photoFile =
+        control.capturedPhoto?.file ||
+        (control.capturedPhoto?.dataUrl
+          ? dataUrlToFile(control.capturedPhoto.dataUrl, `remito_${remito.id}.jpg`)
+          : null);
 
-        const photoFile =
-          d.capturedPhoto?.file ||
-          (d.capturedPhoto?.dataUrl
-            ? dataUrlToFile(d.capturedPhoto.dataUrl, `remito_${remito.id}_${d.ejemplar}.jpg`)
-            : null);
+      if (photoFile && navigator.onLine) {
+        const formData = new FormData();
+        formData.append('foto', photoFile);
+        formData.append('remito_id', remito.id);
+        formData.append('comprobante', remito.finne_Comprobante || '');
+        formData.append('ejemplar', 'ORIGINAL');
 
-        if (photoFile && navigator.onLine) {
-          try {
-            const formData = new FormData();
-            formData.append('foto', photoFile);
-            formData.append('remito_id', remito.id);
-            formData.append('comprobante', remito.finne_Comprobante || '');
-            formData.append('ejemplar', d.ejemplar);
-
-            const uploadRes = await uploadFotoRemito(formData);
-            if (uploadRes && uploadRes.ok && uploadRes.foto) {
-              fotoUrl = uploadRes.foto.url;
-              fotoNombreArchivo = uploadRes.foto.fileName;
-              fotoSharepointUrl = uploadRes.foto.sharepointUrl;
-            }
-          } catch (uploadErr) {
-            console.warn(`[RemitoDetail] Error subiendo foto de ${d.ejemplar}:`, uploadErr);
-          }
+        const uploadRes = await uploadFotoRemito(formData);
+        if (uploadRes && uploadRes.ok && uploadRes.foto) {
+          fotoUrl = uploadRes.foto.url;
+          fotoNombreArchivo = uploadRes.foto.fileName;
+          fotoSharepointUrl = uploadRes.foto.sharepointUrl;
         }
-
-        serializedEjemplares.push({
-          ejemplar: d.ejemplar,
-          firmado_cliente: Boolean(d.firmado_cliente),
-          firmado_intermediario: Boolean(d.firmado_intermediario),
-          no_firmado: Boolean(d.no_firmado),
-          observaciones: d.observaciones || '',
-          foto_url: fotoUrl,
-          foto_sharepoint_url: fotoSharepointUrl,
-          foto_nombre_archivo: fotoNombreArchivo,
-          firma_digital_base64: d.firma_digital_base64 || null,
-          firma_receptor_aclaracion: d.firma_receptor_aclaracion || null,
-          firma_receptor_dni: d.firma_receptor_dni || null
-        });
       }
 
-      const anyCliente = serializedEjemplares.some((e) => e.firmado_cliente);
-      const anyInterm = serializedEjemplares.some((e) => e.firmado_intermediario);
-      const firstSigned = serializedEjemplares.find((e) => e.firma_digital_base64);
-      const estadoFirmaConsolidado =
-        anyCliente && anyInterm
+      const firmadoCliente = Boolean(control.firmado_cliente);
+      const firmadoInterm = Boolean(control.firmado_intermediario);
+      const estadoConsolidado =
+        firmadoCliente && firmadoInterm
           ? 'FIRMADO_AMBOS'
-          : anyCliente
+          : firmadoCliente
             ? 'FIRMADO_CLIENTE'
-            : anyInterm
-              ? 'FIRMADO_INTERMEDIARIO'
-              : 'NO_FIRMADO';
+            : 'FIRMADO_INTERMEDIARIO';
 
       const payload = {
-        ejemplares: serializedEjemplares,
-        ejemplar: serializedEjemplares[0].ejemplar,
-        estado_firma: estadoFirmaConsolidado,
-        firma_digital_base64: firstSigned?.firma_digital_base64 || null,
-        firma_receptor_aclaracion: firstSigned?.firma_receptor_aclaracion || null,
-        firma_receptor_dni: firstSigned?.firma_receptor_dni || null,
+        firmado_cliente: firmadoCliente,
+        firmado_intermediario: firmadoInterm,
+        no_firmado: false,
+        observaciones: control.observaciones || '',
+        foto_url: fotoUrl,
+        foto_sharepoint_url: fotoSharepointUrl,
+        foto_nombre_archivo: fotoNombreArchivo,
+        firma_digital_base64: control.firma_digital_base64 || null,
+        firma_receptor_aclaracion: String(control.firma_receptor_aclaracion || '').trim() || null,
+        firma_receptor_dni: String(control.firma_receptor_dni || '').trim() || null,
+        ejemplar: 'ORIGINAL',
+        estado_firma: estadoConsolidado,
         id_etapa: remito.id_etapa || null,
         comprobante: remito.finne_Comprobante || null,
         sincronizado_offline: !navigator.onLine ? 1 : 0
@@ -457,12 +322,21 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
       console.error('[RemitoDetail] Error al guardar control:', error);
       setErrorMessage(
         error?.response?.data?.error ||
-        error?.message ||
-        'Ocurrió un error inesperado al guardar el control del remito.'
+          error?.message ||
+          'Ocurrió un error inesperado al guardar el control del remito.'
       );
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleConfirmClick = () => {
+    if (!canConfirm) return;
+    if (yaRegistrado) {
+      setConfirmOverwriteOpen(true);
+      return;
+    }
+    executeSave();
   };
 
   return (
@@ -482,179 +356,218 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
           {remito.finne_Cliente || 'Cliente no especificado'}
         </div>
 
-        {remito.finne_domicilio && (
+        {(remito.finne_domicilio || remito.nro_hoja_ruta) && (
           <div className="remito-summary-address">
             <MapPin size={12} style={{ flexShrink: 0, color: 'var(--text-muted)' }} />
-            <span>{remito.finne_domicilio}</span>
+            <span>
+              {remito.finne_domicilio || 'Domicilio en hoja de ruta'}
+              {remito.nro_hoja_ruta ? ` · HR ${remito.nro_hoja_ruta}` : ''}
+            </span>
           </div>
         )}
       </div>
 
-      {/* 1. SELECCIÓN MÚLTIPLE DE EJEMPLARES */}
-      <div className="detail-section-compact">
-        <div className="section-label-compact">
-          <FileText size={18} style={{ color: 'var(--dy-blue)' }} />
-          <span>¿Qué ejemplares recibiste? (Podés elegir más de uno)</span>
-        </div>
-
-        <div className="ejemplar-grid-3col">
-          {EJEMPLARES.map((item) => {
-            const isConfigured = Boolean(ejemplaresMap[item.key]);
-            const itemKeyClass = `ejemplar-btn-${item.key.toLowerCase().replace(/_/g, '-')}`;
-            return (
-              <button
-                key={item.key}
-                type="button"
-                className={`ejemplar-btn-3col ${itemKeyClass} ${isConfigured ? 'configured selected' : ''}`}
-                onClick={() => handleSelectOrAddEjemplar(item.key)}
-              >
-                {isConfigured && (
-                  <span className="ejemplar-configured-dot" title="Ejemplar incluido">
-                    <Check size={10} />
-                  </span>
-                )}
-                <span>{item.label}</span>
-                {item.subLabel && <span className="ejemplar-btn-subline">{item.subLabel}</span>}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* 2. FORMULARIOS APILADOS DE CADA EJEMPLAR SELECCIONADO */}
-      {orderedEjemplares.length > 0 && (
-        <div className="ejemplares-editor-stack">
-          {orderedEjemplares.map((item) => {
-            const ejData = item.data;
-            const needsSigner = !ejData.no_firmado && !ejData.firmado_cliente && !ejData.firmado_intermediario;
-
-            return (
-              <div
-                key={item.key}
-                ref={(el) => {
-                  if (el) panelRefs.current[item.key] = el;
-                  else delete panelRefs.current[item.key];
-                }}
-                className={`ejemplar-editor-panel ${needsSigner ? 'incomplete' : ''}`}
-              >
-                <div className="ejemplar-editor-header">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                    <CheckCircle2 size={17} style={{ color: 'var(--dy-blue)' }} />
-                    <span>
-                      Ejemplar: <strong>{item.fullLabel}</strong>
-                    </span>
-                    {needsSigner && (
-                      <span className="ejemplar-missing-pill">Falta firmar</span>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    className="ejemplar-remove-btn"
-                    onClick={() => handleRemoveEjemplar(item.key)}
-                    title={`Quitar ejemplar ${item.fullLabel}`}
-                  >
-                    <Trash2 size={14} />
-                    <span>Quitar</span>
-                  </button>
-                </div>
-
-                <div className="firma-multi-hint">
-                  Marcá <strong>Cliente</strong>, <strong>Intermediario</strong> o ambos si los dos firmaron este ejemplar.
-                </div>
-
-                <div className="firma-grid-3col">
-                  <button
-                    type="button"
-                    className={`firma-btn-3col btn-cliente ${ejData.firmado_cliente ? 'selected' : ''}`}
-                    onClick={() => handleToggleSigner(item.key, 'CLIENTE')}
-                  >
-                    <Building2 size={19} />
-                    <span>Cliente</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    className={`firma-btn-3col btn-interm ${ejData.firmado_intermediario ? 'selected' : ''}`}
-                    onClick={() => handleToggleSigner(item.key, 'INTERMEDIARIO')}
-                  >
-                    <Truck size={19} />
-                    <span>Intermediario</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    className={`firma-btn-3col btn-nofirma ${ejData.no_firmado ? 'selected' : ''}`}
-                    onClick={() => handleToggleSigner(item.key, 'NO_FIRMADO')}
-                  >
-                    <XCircle size={19} />
-                    <span>No Firmado</span>
-                  </button>
-                </div>
-
-                {/* Foto opcional propia de este ejemplar */}
-                <div className="detail-section-compact" style={{ marginTop: '4px' }}>
-                  <CameraCapture
-                    key={item.key}
-                    initialPhotoUrl={
-                      ejData.capturedPhoto?.dataUrl ||
-                      ejData.foto_sharepoint_url ||
-                      ejData.foto_url ||
-                      null
-                    }
-                    onPhotoCaptured={(photoData) => updateEjemplar(item.key, { capturedPhoto: photoData })}
-                    onPhotoRemoved={() =>
-                      updateEjemplar(item.key, {
-                        capturedPhoto: null,
-                        foto_url: null,
-                        foto_sharepoint_url: null,
-                        foto_nombre_archivo: null
-                      })
-                    }
-                  />
-                </div>
-
-                {/* Firma digital propia de este ejemplar */}
-                <div className="detail-section-compact">
-                  <SignaturePad
-                    key={`sig-${item.key}`}
-                    ejemplarLabel={item.fullLabel}
-                    signatureDataUrl={ejData.firma_digital_base64 || null}
-                    aclaracion={ejData.firma_receptor_aclaracion || ''}
-                    dni={ejData.firma_receptor_dni || ''}
-                    onConfirm={(sigData) => updateEjemplar(item.key, sigData)}
-                    onClear={() =>
-                      updateEjemplar(item.key, {
-                        firma_digital_base64: null,
-                        firma_receptor_aclaracion: '',
-                        firma_receptor_dni: ''
-                      })
-                    }
-                  />
-                </div>
-
-                {/* Observaciones propias de este ejemplar */}
-                <div className="detail-section-compact detail-section-obs">
-                  <textarea
-                    className="obs-textarea-compact"
-                    value={ejData.observaciones || ''}
-                    onChange={(e) => updateEjemplar(item.key, { observaciones: e.target.value })}
-                    placeholder={`Observaciones del ejemplar ${item.fullLabel} (opcional)`}
-                  />
-                </div>
-              </div>
-            );
-          })}
+      {esDeOtraHr && (
+        <div className="remito-notice-banner info">
+          <Info size={18} style={{ flexShrink: 0 }} />
+          <span>
+            Este remito pertenece a otra Hoja de Ruta (HR {remito.nro_hoja_ruta || remito.hoja_ruta_transaccion_id}). Se registrará igualmente bajo tu usuario en este viaje.
+          </span>
         </div>
       )}
+
+      {yaRegistrado && (
+        <div className="remito-notice-banner warn">
+          <AlertTriangle size={18} style={{ flexShrink: 0 }} />
+          <span>
+            Remito ya registrado ({ESTADO_LABELS[remito.estado_firma] || remito.estado_firma}). Podés sumar la firma faltante o actualizar la evidencia.
+          </span>
+        </div>
+      )}
+
+      <div className="remito-control-panel">
+        {/* 1. FIRMANTES (SELECCIÓN MÚLTIPLE) */}
+        <div className="detail-section-compact">
+          <div className="section-label-compact">
+            <CheckCircle2 size={18} style={{ color: 'var(--dy-blue)' }} />
+            <span>Firmantes del remito (selección múltiple) *</span>
+          </div>
+          <div className="firma-multi-hint">
+            Marcá <strong>Firma Cliente</strong>, <strong>Firma Distribuidor / Intermediario</strong> o ambos.
+          </div>
+
+          <div className="firma-grid-2col">
+            <button
+              type="button"
+              className={`firma-btn-3col btn-cliente ${control.firmado_cliente ? 'selected' : ''}`}
+              onClick={() => updateControl({ firmado_cliente: !control.firmado_cliente })}
+            >
+              <Building2 size={20} />
+              <span>Firma Cliente</span>
+            </button>
+
+            <button
+              type="button"
+              className={`firma-btn-3col btn-interm ${control.firmado_intermediario ? 'selected' : ''}`}
+              onClick={() => updateControl({ firmado_intermediario: !control.firmado_intermediario })}
+            >
+              <Truck size={20} />
+              <span>Firma Distribuidor / Intermediario</span>
+            </button>
+          </div>
+        </div>
+
+        {/* 2. FOTO DEL REMITO FÍSICO */}
+        <div className="detail-section-compact">
+          <CameraCapture
+            required={rules.requirePhoto}
+            initialPhotoUrl={
+              control.capturedPhoto?.dataUrl ||
+              control.foto_sharepoint_url ||
+              control.foto_url ||
+              null
+            }
+            onPhotoCaptured={(photoData) => updateControl({ capturedPhoto: photoData })}
+            onPhotoRemoved={() =>
+              updateControl({
+                capturedPhoto: null,
+                foto_url: null,
+                foto_sharepoint_url: null,
+                foto_nombre_archivo: null
+              })
+            }
+          />
+        </div>
+
+        {/* 3. FIRMA DIGITAL EN PANTALLA */}
+        <div className="detail-section-compact">
+          <SignaturePad
+            required={rules.requireSignature}
+            signatureDataUrl={control.firma_digital_base64 || null}
+            aclaracion={control.firma_receptor_aclaracion || ''}
+            dni={control.firma_receptor_dni || ''}
+            onConfirm={(sigData) => updateControl(sigData)}
+            onClear={() =>
+              updateControl({
+                firma_digital_base64: null
+              })
+            }
+          />
+        </div>
+
+        {/* 4. IDENTIFICACIÓN DEL FIRMANTE */}
+        <div className="detail-section-compact">
+          <div className="section-label-compact" style={{ marginBottom: 6 }}>
+            <UserCheck size={17} style={{ color: 'var(--dy-blue)' }} />
+            <span>Identificación del firmante</span>
+          </div>
+          <div className="dni-aclaracion-grid">
+            <div>
+              <label className="dev-col-label" htmlFor="remito-dni-input">
+                DNI del Firmante {rules.requireDni ? '*' : '(opcional)'}
+              </label>
+              <input
+                id="remito-dni-input"
+                type="text"
+                inputMode="numeric"
+                className="login-input"
+                style={{ paddingLeft: 12, height: 42, fontSize: '0.9rem' }}
+                placeholder="Solo números (6 a 12 dígitos)"
+                value={control.firma_receptor_dni || ''}
+                onChange={(e) =>
+                  updateControl({
+                    firma_receptor_dni: e.target.value.replace(/\D/g, '').slice(0, 12)
+                  })
+                }
+              />
+            </div>
+            <div>
+              <label className="dev-col-label" htmlFor="remito-aclaracion-input">
+                Aclaración / Nombre (opcional)
+              </label>
+              <input
+                id="remito-aclaracion-input"
+                type="text"
+                className="login-input"
+                style={{ paddingLeft: 12, height: 42, fontSize: '0.9rem' }}
+                placeholder="Nombre y apellido quien recibe"
+                value={control.firma_receptor_aclaracion || ''}
+                onChange={(e) =>
+                  updateControl({ firma_receptor_aclaracion: e.target.value })
+                }
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* 5. OBSERVACIONES (OPCIONAL) */}
+        <div className="detail-section-compact detail-section-obs">
+          <textarea
+            className="obs-textarea-compact"
+            value={control.observaciones || ''}
+            onChange={(e) => updateControl({ observaciones: e.target.value })}
+            placeholder="Observaciones del remito (opcional)"
+          />
+        </div>
+
+        {/* CHECKLIST DE REQUISITOS PENDIENTES */}
+        {!canConfirm && (
+          <div className="remito-checklist">
+            <strong>Falta completar para guardar:</strong>{' '}
+            {missingRequirements.join(' · ')}
+          </div>
+        )}
+      </div>
 
       {/* BOTTOM ACTION BAR FIJA */}
       <BottomBar
         onBack={onBack}
         backLabel="Volver a Remitos"
-        onSave={handleSave}
+        onSave={handleConfirmClick}
         saving={saving}
-        saveLabel="Confirmar"
+        saveDisabled={!canConfirm}
+        saveLabel="Confirmar / Guardar Remito"
       />
+
+      {/* Modal confirmación simple al actualizar remito ya registrado */}
+      {confirmOverwriteOpen && typeof document !== 'undefined' && createPortal(
+        <div className="modal-overlay" onClick={() => setConfirmOverwriteOpen(false)}>
+          <div
+            className="modal-card glass"
+            style={{ maxWidth: 420, padding: '20px', textAlign: 'center', gap: 12 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 style={{ margin: 0, fontSize: '1.08rem', color: 'var(--text)' }}>
+              ¿Actualizar remito registrado?
+            </h3>
+            <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
+              El remito <strong>{remito.finne_Comprobante || remito.id}</strong> ya tiene un registro previo. ¿Confirmás guardar los cambios y/o sumar la firma seleccionada?
+            </p>
+            <div style={{ display: 'flex', gap: 10, width: '100%', marginTop: 4 }}>
+              <button
+                type="button"
+                className="drawer-action-btn"
+                style={{ flex: 1, justifyContent: 'center' }}
+                onClick={() => setConfirmOverwriteOpen(false)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn-login-primary"
+                style={{ flex: 1, minHeight: 42 }}
+                onClick={() => {
+                  setConfirmOverwriteOpen(false);
+                  executeSave();
+                }}
+              >
+                Sí, actualizar
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
 
       {/* Modal de Éxito Instantáneo */}
       {successModal && (
@@ -665,7 +578,7 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
             </div>
             <h3 style={{ fontSize: '1.2rem', color: 'var(--text-main)', margin: '0 0 4px' }}>¡Control Registrado!</h3>
             <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: 0 }}>
-              El remito <strong>{remito.finne_Comprobante}</strong> ({orderedEjemplares.length} ejemplar/es) fue guardado correctamente.
+              El remito <strong>{remito.finne_Comprobante}</strong> fue guardado correctamente.
             </p>
           </div>
         </div>
@@ -677,7 +590,7 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
         onClose={() => setErrorMessage(null)}
         type="error"
         title="Validación de Remito"
-        message="Revisá los ejemplares informados."
+        message="Revisá los datos del remito."
         detail={errorMessage}
         confirmText="Entendido"
       />

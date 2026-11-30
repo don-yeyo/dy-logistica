@@ -3,7 +3,13 @@ import { Camera, Trash2, RefreshCw, CheckCircle2 } from 'lucide-react';
 import { compressImage } from '../services/imageCompressor';
 import AlertModal from './AlertModal';
 
-export default function CameraCapture({ initialPhotoUrl, onPhotoCaptured, onPhotoRemoved }) {
+export default function CameraCapture({
+  initialPhotoUrl,
+  onPhotoCaptured,
+  onPhotoRemoved,
+  required = false,
+  buttonLabel = ''
+}) {
   const fileInputRef = useRef(null);
   const [compressing, setCompressing] = useState(false);
   const [previewUrl, setPreviewUrl] = useState(initialPhotoUrl || null);
@@ -116,7 +122,10 @@ export default function CameraCapture({ initialPhotoUrl, onPhotoCaptured, onPhot
           ) : (
             <>
               <Camera size={16} />
-              <span>Tomar Foto del Documento (Opcional)</span>
+              <span>
+                {buttonLabel ||
+                  (required ? 'Tomar Foto del Remito (Obligatorio)' : 'Tomar Foto del Documento (Opcional)')}
+              </span>
             </>
           )}
         </button>

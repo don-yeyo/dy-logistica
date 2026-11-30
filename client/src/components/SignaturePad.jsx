@@ -11,6 +11,7 @@ export default function SignaturePad({
   aclaracion = '',
   dni = '',
   ejemplarLabel = '',
+  required = false,
   onConfirm,
   onClear
 }) {
@@ -153,7 +154,9 @@ export default function SignaturePad({
           onClick={() => setIsOpen(true)}
         >
           <PenTool size={16} />
-          <span>Registrar Firma Digital{ejemplarLabel ? ` · ${ejemplarLabel}` : ''}</span>
+          <span>
+            Registrar Firma Digital{ejemplarLabel ? ` · ${ejemplarLabel}` : required ? ' (Obligatorio)' : ''}
+          </span>
         </button>
       )}
 
@@ -211,11 +214,12 @@ export default function SignaturePad({
               />
               <input
                 type="text"
+                inputMode="numeric"
                 className="login-input"
                 style={{ paddingLeft: 10, height: 40, fontSize: '0.84rem' }}
-                placeholder="DNI"
+                placeholder={required ? 'DNI * (solo números)' : 'DNI'}
                 value={localDni}
-                onChange={(e) => setLocalDni(e.target.value)}
+                onChange={(e) => setLocalDni(e.target.value.replace(/\D/g, '').slice(0, 12))}
               />
             </div>
 

@@ -26,6 +26,7 @@ import AdminUsuarios from './pages/admin/AdminUsuarios';
 import AdminAuditoria from './pages/admin/AdminAuditoria';
 import { getDirtySummary } from './services/draftStorage';
 import { saveDraftSection } from './services/draftSaver';
+import { getRemitoValidationRules } from './config/remitosConfig';
 import SaveFab from './components/SaveFab';
 import { RefreshCw, ArrowLeft, AlertTriangle } from 'lucide-react';
 
@@ -63,6 +64,7 @@ export default function App() {
     }
   });
   const [selectedRemito, setSelectedRemito] = useState(null);
+  const [remitosView, setRemitosView] = useState('scan');
   const [navWarning, setNavWarning] = useState(null);
 
   // Estado de borradores pendientes y recordatorio automático
@@ -294,7 +296,8 @@ export default function App() {
             email: user.email,
             hojaRuta: selectedHojaRuta,
             lugar: selectedLugar,
-            refreshPendingCount
+            refreshPendingCount,
+            remitoRules: sec === 'remitos' ? getRemitoValidationRules() : undefined
           });
           if (res?.offlineQueued) {
             anyOfflineQueued = true;
@@ -428,6 +431,11 @@ export default function App() {
     }
 
     setSelectedRemito(null);
+    if (screenId === 'remitos' || screenId === 'scan') {
+      setRemitosView('scan');
+      setCurrentScreen('remitos');
+      return;
+    }
     setCurrentScreen(screenId);
   };
 
@@ -515,33 +523,28 @@ export default function App() {
             selectedLugar={selectedLugar}
             onChangeLugar={() => handleNavigate('lugares')}
           />
-        ) : currentScreen === 'scan' ? (
-          <div key="scan" className="page-transition">
-            <div style={{ padding: '4px 4px 8px 4px' }}>
-              <button
-                type="button"
-                className="top-back-btn"
-                onClick={() => setCurrentScreen('remitos')}
-              >
-                <ArrowLeft size={18} />
-                <span>Volver a Remitos ({selectedHojaRuta?.Hoja_de_ruta})</span>
-              </button>
-            </div>
-            <ScanHome
-              hojaRuta={selectedHojaRuta}
-              onSelectRemito={(remito) => setSelectedRemito(remito)}
-            />
-          </div>
         ) : currentScreen === 'remitos' ? (
-          <div key={`remitos-${selectedHojaRuta?.Transaccionid}-${selectedLugar}`} className="page-transition">
-            <RemitosList
-              hojaRuta={selectedHojaRuta}
-              selectedLugar={selectedLugar}
-              onChangeLugar={() => handleNavigate('lugares')}
-              onOpenScan={() => handleNavigate('scan')}
-              onSelectRemito={(remito) => setSelectedRemito(remito)}
-            />
-          </div>
+          remitosView === 'scan' ? (
+            <div key={`scan-${selectedHojaRuta?.Transaccionid}-${selectedLugar}`} className="page-transition">
+              <ScanHome
+                hojaRuta={selectedHojaRuta}
+                selectedLugar={selectedLugar}
+                onChangeLugar={() => handleNavigate('lugares')}
+                onOpenList={() => setRemitosView('list')}
+                onSelectRemito={(remito) => setSelectedRemito(remito)}
+              />
+            </div>
+          ) : (
+            <div key={`remitos-${selectedHojaRuta?.Transaccionid}-${selectedLugar}`} className="page-transition">
+              <RemitosList
+                hojaRuta={selectedHojaRuta}
+                selectedLugar={selectedLugar}
+                onChangeLugar={() => handleNavigate('lugares')}
+                onOpenScan={() => setRemitosView('scan')}
+                onSelectRemito={(remito) => setSelectedRemito(remito)}
+              />
+            </div>
+          )
         ) : (
           <HojasRutaPage
             key="hojas_ruta"
