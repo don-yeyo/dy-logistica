@@ -110,7 +110,7 @@ export function dispatchDraftSaved(transaccionId, sections = [], lugar = '') {
 
 export async function saveDraftSection(
   section,
-  { email, hojaRuta, lugar = '', draftSection, refreshPendingCount }
+  { email, hojaRuta, lugar = '', draftSection, refreshPendingCount, remitoRules }
 ) {
   if (!hojaRuta?.Transaccionid || !email) {
     throw new Error('Falta información de hoja de ruta o usuario.');
@@ -414,28 +414,68 @@ export async function saveDraftSection(
 
   if (section === 'remitos') {
     const entries = Object.values(draft.byRemitoId || {});
+    const rules = {
+      requirePhoto: remitoRules?.requirePhoto !== false,
+      requireSignature: remitoRules?.requireSignature !== false,
+      requireDni: remitoRules?.requireDni !== false
+    };
+    const DNI_REGEX = /^\d{6,12}$/;
     let offlineQueued = false;
 
     for (const entry of entries) {
-      const ejMap = entry?.ejemplaresMap || {};
-      const orderedEjemplares = EJEMPLAR_ORDER.filter((k) => Boolean(ejMap[k])).map((k) => ejMap[k]);
-      const extraKeys = Object.keys(ejMap).filter((k) => !EJEMPLAR_ORDER.includes(k));
-      for (const k of extraKeys) {
-        if (ejMap[k]) orderedEjemplares.push(ejMap[k]);
+      const labelRemito = entry.comprobante || entry.remitoId;
+      let orderedEjemplares = [];
+
+      if (entry?.control) {
+        orderedEjemplares = [{ ejemplar: 'ORIGINAL', ...entry.control }];
+      } else {
+        const ejMap = entry?.ejemplaresMap || {};
+        orderedEjemplares = EJEMPLAR_ORDER.filter((k) => Boolean(ejMap[k])).map((k) => ejMap[k]);
+        const extraKeys = Object.keys(ejMap).filter((k) => !EJEMPLAR_ORDER.includes(k));
+        for (const k of extraKeys) {
+          if (ejMap[k]) orderedEjemplares.push(ejMap[k]);
+        }
       }
 
-      const labelRemito = entry.comprobante || entry.remitoId;
       if (orderedEjemplares.length === 0) {
         throw new Error(
-          `En Remitos (${labelRemito}), debés seleccionar al menos un ejemplar recibido.`
+          `En Remitos (${labelRemito}), debés completar la confirmación del remito antes de guardar.`
         );
       }
 
-      for (const ej of orderedEjemplares) {
+      for (let ejIdx = 0; ejIdx < orderedEjemplares.length; ejIdx += 1) {
+        const ej = orderedEjemplares[ejIdx];
         if (!ej.no_firmado && !ej.firmado_cliente && !ej.firmado_intermediario) {
           throw new Error(
-            `En Remitos (${labelRemito}), el ejemplar "${ej.ejemplar}" debe tener al menos un firmante o "No Firmado".`
+            `En Remitos (${labelRemito}), debés marcar al menos un firmante (Cliente o Distribuidor / Intermediario).`
           );
+        }
+
+        if (!ej.no_firmado) {
+          const hasPhoto = Boolean(ej.foto_url || ej.foto_sharepoint_url || ej.capturedPhotoDataUrl);
+          if (rules.requirePhoto && !hasPhoto) {
+            throw new Error(
+              `En Remitos (${labelRemito}), la fotografía del remito físico es obligatoria.`
+            );
+          }
+
+          const legacySig = entry.signatureInfo || {};
+          const effectiveSig =
+            ej.firma_digital_base64 || (ejIdx === 0 ? legacySig.firma_digital_base64 : null);
+          if (rules.requireSignature && !effectiveSig) {
+            throw new Error(
+              `En Remitos (${labelRemito}), la firma digital en pantalla es obligatoria.`
+            );
+          }
+
+          const effectiveDni = String(
+            ej.firma_receptor_dni || (ejIdx === 0 ? legacySig.firma_receptor_dni : '') || ''
+          ).trim();
+          if (rules.requireDni && !DNI_REGEX.test(effectiveDni)) {
+            throw new Error(
+              `En Remitos (${labelRemito}), debés ingresar un DNI numérico válido (6 a 12 dígitos).`
+            );
+          }
         }
       }
 
@@ -450,14 +490,14 @@ export async function saveDraftSection(
           try {
             const fileObj = dataUrlToFile(
               ej.capturedPhotoDataUrl,
-              `remito_${entry.remitoId}_${ej.ejemplar}.jpg`
+              `remito_${entry.remitoId}.jpg`
             );
             if (fileObj) {
               const formData = new FormData();
               formData.append('foto', fileObj);
               formData.append('remito_id', entry.remitoId);
               formData.append('comprobante', entry.comprobante || '');
-              formData.append('ejemplar', ej.ejemplar);
+              formData.append('ejemplar', ej.ejemplar || 'ORIGINAL');
 
               const uploadRes = await uploadFotoRemito(formData);
               if (uploadRes && uploadRes.ok && uploadRes.foto) {
@@ -467,7 +507,7 @@ export async function saveDraftSection(
               }
             }
           } catch (uploadErr) {
-            console.warn(`[DraftSaver] Error subiendo foto de ${ej.ejemplar}:`, uploadErr);
+            console.warn(`[DraftSaver] Error subiendo foto de remito ${entry.remitoId}:`, uploadErr);
           }
         }
 
@@ -476,7 +516,7 @@ export async function saveDraftSection(
           ejIdx === 0 && !ej.firma_digital_base64 && Boolean(legacySig.firma_digital_base64);
 
         serializedEjemplares.push({
-          ejemplar: ej.ejemplar,
+          ejemplar: ej.ejemplar || 'ORIGINAL',
           firmado_cliente: Boolean(ej.firmado_cliente),
           firmado_intermediario: Boolean(ej.firmado_intermediario),
           no_firmado: Boolean(ej.no_firmado),
@@ -496,6 +536,7 @@ export async function saveDraftSection(
         });
       }
 
+      const firstItem = serializedEjemplares[0];
       const anyCliente = serializedEjemplares.some((e) => e.firmado_cliente);
       const anyInterm = serializedEjemplares.some((e) => e.firmado_intermediario);
       const firstSigned = serializedEjemplares.find((e) => e.firma_digital_base64);
@@ -509,8 +550,15 @@ export async function saveDraftSection(
           : 'NO_FIRMADO';
 
       const payload = {
+        firmado_cliente: anyCliente,
+        firmado_intermediario: anyInterm,
+        no_firmado: !anyCliente && !anyInterm,
+        observaciones: firstItem.observaciones || '',
+        foto_url: firstItem.foto_url || null,
+        foto_sharepoint_url: firstItem.foto_sharepoint_url || null,
+        foto_nombre_archivo: firstItem.foto_nombre_archivo || null,
         ejemplares: serializedEjemplares,
-        ejemplar: serializedEjemplares[0].ejemplar,
+        ejemplar: firstItem.ejemplar || 'ORIGINAL',
         estado_firma: estadoFirmaConsolidado,
         firma_digital_base64: firstSigned?.firma_digital_base64 || null,
         firma_receptor_aclaracion: firstSigned?.firma_receptor_aclaracion || null,

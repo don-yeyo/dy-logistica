@@ -306,7 +306,7 @@ describe('draftSaver', () => {
     expect(cajOff.offlineQueued).toBe(true);
   });
 
-  test('remitos: validaciones, extraKeys, fallo uploadFoto (no bloquea), error red, offline y sección desconocida', async () => {
+  test('remitos: validaciones, formato control único, reglas configurables, fallo uploadFoto y offline', async () => {
     await expect(
       saveDraftSection('remitos', {
         email,
@@ -314,16 +314,50 @@ describe('draftSaver', () => {
         lugar,
         draftSection: { byRemitoId: { 1: { remitoId: 1, ejemplaresMap: {} } } }
       })
-    ).rejects.toThrow(/al menos un ejemplar/);
+    ).rejects.toThrow(/completar la confirmación/);
 
     await expect(
       saveDraftSection('remitos', {
         email,
         hojaRuta,
         lugar,
-        draftSection: { byRemitoId: { 1: { remitoId: 1, ejemplaresMap: { ORIGINAL: { ejemplar: 'ORIGINAL' } } } } }
+        draftSection: { byRemitoId: { 1: { remitoId: 1, control: { firmado_cliente: false, firmado_intermediario: false } } } }
       })
     ).rejects.toThrow(/al menos un firmante/);
+
+    await expect(
+      saveDraftSection('remitos', {
+        email,
+        hojaRuta,
+        lugar,
+        draftSection: { byRemitoId: { 1: { remitoId: 1, control: { firmado_cliente: true } } } }
+      })
+    ).rejects.toThrow(/fotografía/);
+
+    await expect(
+      saveDraftSection('remitos', {
+        email,
+        hojaRuta,
+        lugar,
+        draftSection: { byRemitoId: { 1: { remitoId: 1, control: { firmado_cliente: true, foto_url: '/u/f.jpg' } } } }
+      })
+    ).rejects.toThrow(/firma digital/);
+
+    await expect(
+      saveDraftSection('remitos', {
+        email,
+        hojaRuta,
+        lugar,
+        draftSection: {
+          byRemitoId: {
+            1: {
+              remitoId: 1,
+              control: { firmado_cliente: true, foto_url: '/u/f.jpg', firma_digital_base64: 'data:sig', firma_receptor_dni: 'ABC' }
+            }
+          }
+        }
+      })
+    ).rejects.toThrow(/DNI numérico/);
 
     const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
     uploadFotoRemito.mockRejectedValueOnce(new Error('Upload down'));
@@ -340,7 +374,11 @@ describe('draftSaver', () => {
           777: {
             remitoId: 777,
             comprobante: 'R-777',
-            signatureInfo: { firma_digital_base64: 'data:image/png;base64,LEGACY', firma_receptor_aclaracion: 'Leg', firma_receptor_dni: '11' },
+            signatureInfo: {
+              firma_digital_base64: 'data:image/png;base64,LEGACY',
+              firma_receptor_aclaracion: 'Leg',
+              firma_receptor_dni: '30111222'
+            },
             ejemplaresMap: {
               CUSTOM_EJ: {
                 ejemplar: 'OTRO',
@@ -358,20 +396,19 @@ describe('draftSaver', () => {
     expect(queuePendingControl).toHaveBeenCalled();
     warnSpy.mockRestore();
 
-    // Offline directo en remitos + FIRMADO_AMBOS
+    // Offline directo en remitos con nuevo formato plano `control` + FIRMADO_AMBOS y reglas opcionales en false
     Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
     const remOff = await saveDraftSection('remitos', {
       email,
       hojaRuta,
       lugar,
       refreshPendingCount,
+      remitoRules: { requirePhoto: false, requireSignature: false, requireDni: false },
       draftSection: {
         byRemitoId: {
           778: {
             remitoId: 778,
-            ejemplaresMap: {
-              ORIGINAL: { ejemplar: 'ORIGINAL', firmado_cliente: true, firmado_intermediario: true, no_firmado: false }
-            }
+            control: { firmado_cliente: true, firmado_intermediario: true, observaciones: 'Doble firma' }
           }
         }
       }
@@ -435,7 +472,8 @@ describe('draftSaver', () => {
           880: {
             remitoId: 880,
             signatureInfo: {
-              firma_digital_base64: 'data:image/png;base64,QUFB'
+              firma_digital_base64: 'data:image/png;base64,QUFB',
+              firma_receptor_dni: '30111222'
             },
             ejemplaresMap: {
               ORIGINAL: {
@@ -447,6 +485,8 @@ describe('draftSaver', () => {
                 ejemplar: 'DUPLICADO',
                 firmado_intermediario: true,
                 foto_url: '/uploads/ya-subida.jpg',
+                firma_digital_base64: 'data:image/png;base64,BBB',
+                firma_receptor_dni: '30111222',
                 capturedPhotoDataUrl: 'data:image/jpeg;base64,SGVsbG8='
               },
               QUINTUPLICADO: {

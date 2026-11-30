@@ -94,11 +94,9 @@ describe('RemitosController', () => {
       ])
       .mockResolvedValueOnce([
         [
-          // R-090 tiene solo 1 ejemplar -> pendiente (debe incluirse)
-          { id: 1, id_transaccion_remito: 90, ejemplar: 'TRIPLICADO', firmado_cliente: 1, firmado_intermediario: 0, no_firmado: 0 },
-          // R-080 ya tiene 2 ejemplares -> completo (debe filtrarse si es de viaje anterior)
-          { id: 2, id_transaccion_remito: 80, ejemplar: 'ORIGINAL', firmado_cliente: 1, firmado_intermediario: 0, no_firmado: 0 },
-          { id: 3, id_transaccion_remito: 80, ejemplar: 'TRIPLICADO', firmado_cliente: 0, firmado_intermediario: 1, no_firmado: 0 }
+          // R-090 sigue PENDIENTE (sin filas en APP_REMITO_EJEMPLARES -> debe incluirse como viaje anterior)
+          // R-080 ya tiene registro firmado -> completo (debe filtrarse si es de viaje anterior)
+          { id: 2, id_transaccion_remito: 80, ejemplar: 'ORIGINAL', firmado_cliente: 1, firmado_intermediario: 1, no_firmado: 0 }
         ]
       ]);
 
@@ -159,7 +157,12 @@ describe('RemitosController', () => {
     const res404 = await request(app)
       .put('/api/remitos/999/control')
       .set('x-user-email', CHOFER_USER.email)
-      .send({ estado_firma: 'FIRMADO_CLIENTE', ejemplar: 'ORIGINAL' });
+      .send({
+        firmado_cliente: true,
+        foto_url: '/uploads/f404.jpg',
+        firma_digital_base64: 'data:image/png;base64,AAA',
+        firma_receptor_dni: '30111222'
+      });
     expect(res404.status).toBe(404);
 
     // 200 multi-ejemplar con REMITOS_FIRMADOS mismatch warning
@@ -201,7 +204,10 @@ describe('RemitosController', () => {
             ejemplar: 'CUATRIPLICADO',
             firmado_cliente: false,
             firmado_intermediario: true,
-            no_firmado: false
+            no_firmado: false,
+            firma_digital_base64: 'data:image/png;base64,DEF',
+            firma_receptor_dni: '20999888',
+            foto_url: '/uploads/f2.jpg'
           }
         ]
       });
@@ -257,7 +263,13 @@ describe('RemitosController', () => {
       .set('x-user-email', CHOFER_USER.email)
       .send({
         items: [
-          { remito_id: 777, estado_firma: 'FIRMADO_CLIENTE', ejemplar: 'ORIGINAL' },
+          {
+            remito_id: 777,
+            firmado_cliente: true,
+            foto_url: '/uploads/sync.jpg',
+            firma_digital_base64: 'data:image/png;base64,SYNC',
+            firma_receptor_dni: '30555666'
+          },
           { remito_id: 778, ejemplares: [] }
         ]
       });
@@ -362,7 +374,19 @@ describe('RemitosController - ramas extendidas', () => {
     };
     withAuditConnection.mockImplementation(async (_u, fn) => fn(connSaveFail));
     pool.query.mockResolvedValueOnce([[CHOFER_USER]]);
-    expect((await request(app).put('/api/remitos/777/control').set('x-user-email', CHOFER_USER.email).send({ estado_firma: 'FIRMADO_CLIENTE' })).status).toBe(500);
+    expect(
+      (
+        await request(app)
+          .put('/api/remitos/777/control')
+          .set('x-user-email', CHOFER_USER.email)
+          .send({
+            firmado_cliente: true,
+            foto_url: '/uploads/err.jpg',
+            firma_digital_base64: 'data:image/png;base64,ERR',
+            firma_receptor_dni: '30111222'
+          })
+      ).status
+    ).toBe(500);
     expect(connSaveFail.rollback).toHaveBeenCalled();
 
     // uploadFoto error 500
@@ -382,7 +406,17 @@ describe('RemitosController - ramas extendidas', () => {
     const syncRes = await request(app)
       .post('/api/remitos/sync-offline')
       .set('x-user-email', CHOFER_USER.email)
-      .send({ items: [{ remito_id: 777, estado_firma: 'FIRMADO_CLIENTE' }] });
+      .send({
+        items: [
+          {
+            remito_id: 777,
+            firmado_cliente: true,
+            foto_url: '/uploads/s.jpg',
+            firma_digital_base64: 'data:image/png;base64,S',
+            firma_receptor_dni: '30111222'
+          }
+        ]
+      });
     expect(syncRes.status).toBe(200);
     expect(syncRes.body.errores).toHaveLength(1);
   });
@@ -477,5 +511,88 @@ describe('RemitosController - ramas extendidas', () => {
         firma_receptor_dni: ' 99887766 '
       });
     expect(resLegacyFull.status).toBe(200);
+  });
+
+  test('validación de controles obligatorios (foto, firma, DNI) y desactivación por env vars', async () => {
+    const prevPhoto = process.env.REMITO_REQUIRE_PHOTO;
+    const prevSig = process.env.REMITO_REQUIRE_SIGNATURE;
+    const prevDni = process.env.REMITO_REQUIRE_DNI;
+
+    delete process.env.REMITO_REQUIRE_PHOTO;
+    delete process.env.REMITO_REQUIRE_SIGNATURE;
+    delete process.env.REMITO_REQUIRE_DNI;
+
+    // Sin firmantes
+    pool.query.mockResolvedValueOnce([[CHOFER_USER]]);
+    expect(
+      (
+        await request(app)
+          .put('/api/remitos/778/control')
+          .set('x-user-email', CHOFER_USER.email)
+          .send({ firmado_cliente: false, firmado_intermediario: false })
+      ).status
+    ).toBe(400);
+
+    // Falta foto
+    pool.query.mockResolvedValueOnce([[CHOFER_USER]]);
+    const noPhoto = await request(app)
+      .put('/api/remitos/778/control')
+      .set('x-user-email', CHOFER_USER.email)
+      .send({ firmado_cliente: true, firma_digital_base64: 'data:sig', firma_receptor_dni: '30111222' });
+    expect(noPhoto.status).toBe(400);
+    expect(noPhoto.body.error).toMatch(/fotografía/i);
+
+    // Falta firma
+    pool.query.mockResolvedValueOnce([[CHOFER_USER]]);
+    const noSig = await request(app)
+      .put('/api/remitos/778/control')
+      .set('x-user-email', CHOFER_USER.email)
+      .send({ firmado_cliente: true, foto_url: '/u/p.jpg', firma_receptor_dni: '30111222' });
+    expect(noSig.status).toBe(400);
+    expect(noSig.body.error).toMatch(/firma digital/i);
+
+    // DNI faltante o no numérico
+    pool.query.mockResolvedValueOnce([[CHOFER_USER]]);
+    const badDni = await request(app)
+      .put('/api/remitos/778/control')
+      .set('x-user-email', CHOFER_USER.email)
+      .send({ firmado_cliente: true, foto_url: '/u/p.jpg', firma_digital_base64: 'data:sig', firma_receptor_dni: 'ABC' });
+    expect(badDni.status).toBe(400);
+    expect(badDni.body.error).toMatch(/DNI/i);
+
+    // Con flags en false permite guardar sin foto/firma/DNI + nuevo payload plano completo
+    process.env.REMITO_REQUIRE_PHOTO = 'false';
+    process.env.REMITO_REQUIRE_SIGNATURE = 'false';
+    process.env.REMITO_REQUIRE_DNI = 'false';
+
+    const connPlano = {
+      beginTransaction: jest.fn(),
+      rollback: jest.fn(),
+      commit: jest.fn(),
+      query: jest.fn(async (sql) => {
+        if (sql.includes('FROM REMITO WHERE')) return [[{ Id_transaccion_remito: 778, Numeroremito: 'R-778' }]];
+        if (sql.includes('FROM HOJA_RUTA_ITEM_REMITO')) return [[]];
+        return [{ affectedRows: 1 }];
+      })
+    };
+    withAuditConnection.mockImplementation(async (_u, fn) => fn(connPlano));
+    pool.query.mockResolvedValueOnce([[CHOFER_USER]]);
+    const okFlat = await request(app)
+      .put('/api/remitos/778/control')
+      .set('x-user-email', CHOFER_USER.email)
+      .send({
+        firmado_cliente: true,
+        firmado_intermediario: true,
+        observaciones: 'Recibido completo'
+      });
+    expect(okFlat.status).toBe(200);
+    expect(okFlat.body.remito.estado_firma).toBe('FIRMADO_AMBOS');
+
+    if (prevPhoto === undefined) delete process.env.REMITO_REQUIRE_PHOTO;
+    else process.env.REMITO_REQUIRE_PHOTO = prevPhoto;
+    if (prevSig === undefined) delete process.env.REMITO_REQUIRE_SIGNATURE;
+    else process.env.REMITO_REQUIRE_SIGNATURE = prevSig;
+    if (prevDni === undefined) delete process.env.REMITO_REQUIRE_DNI;
+    else process.env.REMITO_REQUIRE_DNI = prevDni;
   });
 });

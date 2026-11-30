@@ -12,14 +12,19 @@ const VALID_EJEMPLARES = [
   'RECEPCION_VALORIZADA',
   'OTRO'
 ];
-const REMITO_EJEMPLARES_ESPERADOS_DEFAULT = Math.max(
-  parseInt(process.env.REMITO_EJEMPLARES_ESPERADOS_DEFAULT || '2', 10) || 2,
-  1
-);
+const DNI_REGEX = /^\d{6,12}$/;
 const REMITOS_LUGAR_DIAS_ATRAS = Math.max(
   parseInt(process.env.REMITOS_LUGAR_DIAS_ATRAS || '30', 10) || 30,
   1
 );
+
+function getRemitoValidationConfig() {
+  return {
+    requirePhoto: String(process.env.REMITO_REQUIRE_PHOTO ?? 'true').toLowerCase() !== 'false',
+    requireSignature: String(process.env.REMITO_REQUIRE_SIGNATURE ?? 'true').toLowerCase() !== 'false',
+    requireDni: String(process.env.REMITO_REQUIRE_DNI ?? 'true').toLowerCase() !== 'false'
+  };
+}
 
 function isStageIdTypeMismatch(err) {
   const msg = String(err?.message || '');
@@ -115,8 +120,7 @@ function mapRemitoRow(row, rawEjemplares = [], options = {}) {
   }));
 
   const ejemplaresRegistrados = ejemplares.length;
-  const ejemplaresEsperados = REMITO_EJEMPLARES_ESPERADOS_DEFAULT;
-  const pendienteEjemplares = ejemplaresRegistrados < ejemplaresEsperados;
+  const ejemplaresEsperados = 1;
   const esViajeActual =
     options.currentTxId !== undefined && options.currentTxId !== null
       ? row.en_viaje_actual !== undefined
@@ -125,6 +129,7 @@ function mapRemitoRow(row, rawEjemplares = [], options = {}) {
       : true;
 
   const estadoFirma = computeConsolidatedStatus(ejemplares, row);
+  const pendienteEjemplares = estadoFirma === 'PENDIENTE';
   const hasCliente = estadoFirma === 'FIRMADO_CLIENTE' || estadoFirma === 'FIRMADO_AMBOS';
   const hasInterm = estadoFirma === 'FIRMADO_INTERMEDIARIO' || estadoFirma === 'FIRMADO_AMBOS';
 
@@ -158,14 +163,16 @@ function mapRemitoRow(row, rawEjemplares = [], options = {}) {
     ejemplares_registrados: ejemplaresRegistrados,
     ejemplares_esperados: ejemplaresEsperados,
     pendiente_ejemplares: pendienteEjemplares,
+    ya_registrado: estadoFirma !== 'PENDIENTE',
     es_viaje_actual: esViajeActual,
     estado_firma: estadoFirma,
     tiene_firma_cliente: hasCliente,
     tiene_firma_intermediario: hasInterm,
-    tipo_documento: ejemplares.some((e) => e.ejemplar === 'RECEPCION_VALORIZADA') ? 'RECEPCION_VALORIZADA' : 'REMITO',
+    tipo_documento: 'REMITO',
     observaciones: firstObsEjemplar?.observaciones || null,
     foto_url: fotoUrl,
     foto_sharepoint_url: fotoUrl && String(fotoUrl).startsWith('http') ? fotoUrl : null,
+    foto_nombre_archivo: firstFotoEjemplar?.foto_nombre_archivo || null,
     firma_digital_base64: firstSigRaw?.firma_digital_base64 || null,
     firma_receptor_aclaracion: firstSigRaw?.firma_receptor_aclaracion || '',
     firma_receptor_dni: firstSigRaw?.firma_receptor_dni || '',
@@ -175,17 +182,39 @@ function mapRemitoRow(row, rawEjemplares = [], options = {}) {
 }
 
 /**
- * Normaliza y valida el arreglo de ejemplares recibido en saveControl / syncOffline
- * (manteniendo retrocompatibilidad con payloads legacy de ejemplar único).
+ * Normaliza y valida el control de firma único de un remito (manteniendo
+ * retrocompatibilidad con payloads legacy de ejemplares múltiples / cola offline).
  */
 function normalizeIncomingEjemplares(body = {}) {
   let list = [];
+  const rules = getRemitoValidationConfig();
 
-  if (Array.isArray(body.ejemplares)) {
+  if (body.firmado_cliente !== undefined || body.firmado_intermediario !== undefined) {
+    const noFirmado = Boolean(body.no_firmado);
+    list = [
+      {
+        ejemplar: String(body.ejemplar || 'ORIGINAL').trim().toUpperCase() || 'ORIGINAL',
+        firmado_cliente: noFirmado ? false : Boolean(body.firmado_cliente),
+        firmado_intermediario: noFirmado ? false : Boolean(body.firmado_intermediario),
+        no_firmado: noFirmado,
+        observaciones: body.observaciones ? String(body.observaciones) : null,
+        foto_url: body.foto_url ? String(body.foto_url) : null,
+        foto_sharepoint_url: body.foto_sharepoint_url ? String(body.foto_sharepoint_url) : null,
+        foto_nombre_archivo: body.foto_nombre_archivo ? String(body.foto_nombre_archivo) : null,
+        firma_digital_base64: body.firma_digital_base64 ? String(body.firma_digital_base64) : null,
+        firma_receptor_aclaracion: body.firma_receptor_aclaracion
+          ? String(body.firma_receptor_aclaracion).trim()
+          : null,
+        firma_receptor_dni: body.firma_receptor_dni
+          ? String(body.firma_receptor_dni).trim()
+          : null
+      }
+    ];
+  } else if (Array.isArray(body.ejemplares)) {
     list = body.ejemplares.map((item) => {
       const noFirmado = Boolean(item.no_firmado);
       return {
-        ejemplar: String(item.ejemplar || '').trim().toUpperCase(),
+        ejemplar: String(item.ejemplar || 'ORIGINAL').trim().toUpperCase(),
         firmado_cliente: noFirmado ? false : Boolean(item.firmado_cliente),
         firmado_intermediario: noFirmado ? false : Boolean(item.firmado_intermediario),
         no_firmado: noFirmado,
@@ -227,7 +256,7 @@ function normalizeIncomingEjemplares(body = {}) {
   }
 
   if (list.length === 0) {
-    return { error: 'Debe informar al menos un ejemplar recibido para el remito.' };
+    return { error: 'Debe seleccionar al menos un firmante (Cliente o Distribuidor / Intermediario).' };
   }
 
   const seen = new Set();
@@ -236,12 +265,29 @@ function normalizeIncomingEjemplares(body = {}) {
       return { error: `Tipo de ejemplar inválido: "${ej.ejemplar}".` };
     }
     if (seen.has(ej.ejemplar)) {
-      return { error: `El ejemplar "${ej.ejemplar}" está duplicado en la petición.` };
+      return { error: `El registro "${ej.ejemplar}" está duplicado en la petición.` };
     }
     seen.add(ej.ejemplar);
 
     if (!ej.no_firmado && !ej.firmado_cliente && !ej.firmado_intermediario) {
-      return { error: `Debe indicar quién firmó el ejemplar ${ej.ejemplar} (Cliente, Intermediario o No Firmado).` };
+      return { error: 'Debe marcar al menos un firmante (Firma Cliente o Firma Distribuidor / Intermediario).' };
+    }
+
+    if (!ej.no_firmado) {
+      const hasPhoto = Boolean(ej.foto_url || ej.foto_sharepoint_url || body.foto_url || body.foto_sharepoint_url);
+      if (rules.requirePhoto && !hasPhoto) {
+        return { error: 'Debe adjuntar una fotografía legible del remito físico.' };
+      }
+
+      const hasSignature = Boolean(ej.firma_digital_base64 || body.firma_digital_base64);
+      if (rules.requireSignature && !hasSignature) {
+        return { error: 'Debe registrar la firma digital en pantalla.' };
+      }
+
+      const rawDni = String(ej.firma_receptor_dni ?? body.firma_receptor_dni ?? '').trim();
+      if (rules.requireDni && !DNI_REGEX.test(rawDni)) {
+        return { error: 'Debe ingresar un DNI numérico válido del firmante (6 a 12 dígitos).' };
+      }
     }
   }
 
@@ -463,7 +509,7 @@ async function getMisRemitos(req, res) {
       ok: true,
       total: mappedRemitos.length,
       lugar: cleanLugar || null,
-      ejemplares_esperados_default: REMITO_EJEMPLARES_ESPERADOS_DEFAULT,
+      ejemplares_esperados_default: 1,
       hojas_ruta_disponibles: rutasDisponibles,
       remitos: mappedRemitos
     });
