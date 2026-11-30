@@ -207,4 +207,78 @@ describe('EmailService & SugerenciasController', () => {
     });
     expect(okMin.info.messageId).toBe('min-ok');
   });
+
+  test('sendDevolucionComprobanteEmail y sendMail bloquean BCC/CC en modo prueba', async () => {
+    // Modo prueba: limpia cc/bcc, redirige a EMAIL_TEST_RECIPIENT e incluye aviso incluso si cliente no tiene email
+    process.env.EMAIL_TEST_MODE = 'true';
+    process.env.EMAIL_TEST_RECIPIENT = 'qa@donyeyo.com.ar';
+    process.env.DEVOLUCIONES_EMAIL_BCC = 'control@donyeyo.com.ar';
+    emailService.internalTransporter = { sendMail: mockPrimarySendMail };
+    emailService.fallbackTransporter = { sendMail: mockFallbackSendMail };
+    mockPrimarySendMail.mockResolvedValueOnce({ messageId: 'dev-test-1' });
+
+    const rTestWithMail = await emailService.sendDevolucionComprobanteEmail({
+      hojaRuta: { Transaccionid: 2140486, Hoja_de_ruta: '25952' },
+      lugar: 'BULNES 1756',
+      chofer: { nombre: 'Chofer 1', email: 'ch1@donyeyo.com.ar' },
+      cliente: { id: 10, nombre: 'Cliente Demo', email: 'cliente@externo.com' },
+      productos: [
+        { Producto: 'Crema 1L', Cantidad: 3, Vencimiento: '2026-12-20', Motivo: 'Vencido', Tipo: 'Físico' },
+        { id_producto: 22, Cantidad: 1, codigo_motivo_dif: 4, Tipo: 'Virtual' }
+      ],
+      fecha: '2026-11-30'
+    });
+    expect(rTestWithMail.sent).toBe(true);
+    expect(rTestWithMail.simulatedTest).toBe(true);
+    const sentArgs = mockPrimarySendMail.mock.calls[0][0];
+    expect(sentArgs.to).toBe('qa@donyeyo.com.ar');
+    expect(sentArgs.bcc).toBeUndefined();
+    expect(sentArgs.cc).toBeUndefined();
+    expect(sentArgs.html).toContain('BCC original');
+
+    // Modo prueba cuando cliente NO tiene email: igualmente envía al EMAIL_TEST_RECIPIENT para validación
+    mockPrimarySendMail.mockResolvedValueOnce({ messageId: 'dev-test-2' });
+    const rTestNoMail = await emailService.sendDevolucionComprobanteEmail({
+      hojaRuta: { Transaccionid: 2140486 },
+      lugar: '',
+      chofer: null,
+      cliente: { id: 11, nombre: 'Sin Email', email: '' },
+      productos: [{ Producto: 'Manteca', Cantidad: 2 }]
+    });
+    expect(rTestNoMail.sent).toBe(true);
+
+    // Si EMAIL_TEST_MODE=true pero falta EMAIL_TEST_RECIPIENT (y usuarios SMTP vacíos), lanza error seguro
+    process.env.EMAIL_TEST_MODE = 'true';
+    process.env.EMAIL_TEST_RECIPIENT = '';
+    process.env.ALERTA_SMTP_USER = '';
+    process.env.SMTP_USER = '';
+    await expect(emailService.sendMail({ to: 'a@b.com', subject: 'X', html: '<p>x</p>' })).rejects.toThrow(
+      /EMAIL_TEST_RECIPIENT/i
+    );
+
+    // Modo producción: sin email se omite; con email envía directo + BCC
+    process.env.EMAIL_TEST_MODE = 'false';
+    const rSkip = await emailService.sendDevolucionComprobanteEmail({
+      hojaRuta: { Transaccionid: 2140486 },
+      cliente: { id: 12, nombre: 'Omitido', email: '' },
+      productos: []
+    });
+    expect(rSkip).toEqual(expect.objectContaining({ sent: false, skipped: true, reason: 'SIN_EMAIL' }));
+
+    mockPrimarySendMail.mockResolvedValueOnce({ messageId: 'dev-prod-1' });
+    const rProd = await emailService.sendDevolucionComprobanteEmail({
+      hojaRuta: { Transaccionid: 2140486, Hoja_de_ruta: '25952' },
+      cliente: { id: 13, nombre: 'Cliente Prod', email: 'cliente@prod.com' },
+      productos: [{ Producto: 'Yogur', Cantidad: 5, Motivo: 'Rotura', Tipo: 'Físico' }],
+      bcc: 'auditoria@donyeyo.com.ar'
+    });
+    expect(rProd.sent).toBe(true);
+    expect(rProd.simulatedTest).toBe(false);
+    expect(mockPrimarySendMail.mock.calls[mockPrimarySendMail.mock.calls.length - 1][0]).toEqual(
+      expect.objectContaining({
+        to: 'cliente@prod.com',
+        bcc: 'auditoria@donyeyo.com.ar'
+      })
+    );
+  });
 });

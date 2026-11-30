@@ -1,4 +1,5 @@
 const { pool, withAuditConnection } = require('../config/db');
+const { emailService } = require('../services/emailService');
 
 const NON_NEGATIVE_INT_REGEX = /^\d+$/;
 const POSITIVE_INT_REGEX = /^[1-9]\d*$/;
@@ -1083,11 +1084,81 @@ async function guardarDevoluciones(req, res) {
 
     const updatedRows = await queryDevolucionesRows(hojaRuta.Transaccionid);
 
+    const emailEnabled = String(process.env.ENABLE_DEVOLUCIONES_EMAIL ?? 'true').toLowerCase() !== 'false';
+    const notificacionesEmail = {
+      habilitado: emailEnabled,
+      modo_prueba:
+        String(process.env.EMAIL_TEST_MODE || '').toLowerCase() === 'true' ||
+        String(process.env.EMAIL_TEST_MODE || '') === '1',
+      enviados: 0,
+      omitidos_sin_email: 0,
+      errores: []
+    };
+
+    const clientesParaNotificar = clientes.filter((g) => Array.isArray(g.productos) && g.productos.length > 0);
+    if (emailEnabled && clientesParaNotificar.length > 0) {
+      try {
+        const orgIds = Array.from(
+          new Set(clientesParaNotificar.map((g) => Number(g.id_cliente)).filter((id) => Number.isInteger(id) && id > 0))
+        );
+        const orgMap = new Map();
+        if (orgIds.length > 0) {
+          const [orgRows] = await pool.query(
+            `SELECT Organizacionid, Nombre, EMail
+             FROM ORGANIZACION
+             WHERE Organizacionid IN (${orgIds.map(() => '?').join(',')})`,
+            orgIds
+          );
+          for (const org of orgRows || []) {
+            orgMap.set(Number(org.Organizacionid), org);
+          }
+        }
+
+        for (const grupo of clientesParaNotificar) {
+          const orgData = orgMap.get(Number(grupo.id_cliente)) || null;
+          const clienteInfo = {
+            id: Number(grupo.id_cliente) || null,
+            nombre: orgData?.Nombre || grupo.Cliente || 'Cliente',
+            email: orgData?.EMail || grupo.email || ''
+          };
+          const fechaCab = (grupo.fecha || hojaRuta.Fecha || new Date().toISOString().slice(0, 10)).slice(0, 10);
+          try {
+            const mailRes = await emailService.sendDevolucionComprobanteEmail({
+              hojaRuta,
+              lugar: String(grupo.Lugar_de_Entrega || req.body?.lugar || '').trim(),
+              chofer: req.user,
+              cliente: clienteInfo,
+              productos: grupo.productos,
+              fecha: fechaCab
+            });
+            if (mailRes?.sent) {
+              notificacionesEmail.enviados += 1;
+            } else {
+              notificacionesEmail.omitidos_sin_email += 1;
+            }
+          } catch (mailErr) {
+            console.warn(`[HojasRutaController.guardarDevoluciones] No se pudo enviar comprobante a ${clienteInfo.nombre}: ${mailErr.message}`);
+            notificacionesEmail.errores.push({
+              cliente: clienteInfo.nombre,
+              error: mailErr.message
+            });
+          }
+        }
+      } catch (notifyErr) {
+        console.warn(`[HojasRutaController.guardarDevoluciones] Error al consultar emails de clientes: ${notifyErr.message}`);
+        notificacionesEmail.errores.push({
+          cliente: 'General',
+          error: notifyErr.message
+        });
+      }
+    }
+
     return res.json({
       ok: true,
       message: `Devoluciones guardadas con éxito (Cabeceras nuevas: ${resumen.cabecerasCreadas}, Ítems nuevos: ${resumen.itemsInsertados}, Actualizados: ${resumen.itemsActualizados}).`,
       resumen,
-      rows: updatedRows
+      rows: updatedRows,
+      notificaciones_email: notificacionesEmail
     });
   } catch (error) {
     if (isStageIdTypeMismatch(error)) {

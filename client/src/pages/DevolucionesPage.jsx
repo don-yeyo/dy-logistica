@@ -407,17 +407,70 @@ export default function DevolucionesPage({ hojaRuta, selectedLugar, onChangeLuga
 
     setScannerTarget(null);
 
-    if (matched) {
-      handleProductFieldChange(
-        target.lugar,
-        target.clientKey,
-        target.localId,
-        'id_producto',
-        matched.id_producto
-      );
-    } else {
+    if (!matched) {
       setErrorMsg(`No se encontró ningún producto en el catálogo con código MTX "${clean}".`);
+      return;
     }
+
+    if (target.mode === 'add') {
+      const nextExpLugares = { ...expandedLugares, [target.lugar]: true };
+      const nextExpClientes = { ...expandedClientes, [target.clientKey]: true };
+      setExpandedLugares(nextExpLugares);
+      setExpandedClientes(nextExpClientes);
+
+      setGrupos((prev) => {
+        const nextGrupos = prev.map((g) => {
+          if (g.lugar !== target.lugar) return g;
+          return {
+            ...g,
+            clientes: g.clientes.map((c) => {
+              if (c.clientKey !== target.clientKey) return c;
+              const existingIdx = c.productos.findIndex(
+                (p) => !p.id_remito_devoluciones_item && Number(p.id_producto) === Number(matched.id_producto)
+              );
+              if (existingIdx >= 0) {
+                const updatedProds = c.productos.map((p, idx) => {
+                  if (idx !== existingIdx) return p;
+                  const currQty = /^\d+$/.test(String(p.Cantidad ?? '').trim())
+                    ? parseInt(String(p.Cantidad).trim(), 10)
+                    : 0;
+                  return { ...p, Cantidad: String(currQty + 1) };
+                });
+                return { ...c, productos: updatedProds };
+              }
+              return {
+                ...c,
+                productos: [
+                  ...c.productos,
+                  {
+                    localId: `new-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                    id_remito_devoluciones_item: null,
+                    id_producto: Number(matched.id_producto),
+                    Producto: matched.nombre,
+                    Cantidad: '1',
+                    Vencimiento: '',
+                    codigo_motivo_dif: null,
+                    Motivo: '',
+                    Tipo: 'Físico'
+                  }
+                ]
+              };
+            })
+          };
+        });
+        persistGruposDraft(nextGrupos, nextExpLugares, nextExpClientes);
+        return nextGrupos;
+      });
+      return;
+    }
+
+    handleProductFieldChange(
+      target.lugar,
+      target.clientKey,
+      target.localId,
+      'id_producto',
+      matched.id_producto
+    );
   };
 
   const handleSelectClienteForLugar = (clienteCatalogo) => {
@@ -733,14 +786,31 @@ export default function DevolucionesPage({ hojaRuta, selectedLugar, onChangeLuga
                             </div>
                           )}
 
-                          <button
-                            type="button"
-                            className="dev-add-btn"
-                            onClick={() => handleAddProduct(grupo.lugar, cli.clientKey)}
-                          >
-                            <Plus size={16} />
-                            <span>Agregar producto a devolver</span>
-                          </button>
+                          <div className="dev-client-actions-row">
+                            <button
+                              type="button"
+                              className="dev-scan-primary-btn"
+                              onClick={() =>
+                                setScannerTarget({
+                                  lugar: grupo.lugar,
+                                  clientKey: cli.clientKey,
+                                  mode: 'add'
+                                })
+                              }
+                            >
+                              <ScanLine size={16} />
+                              <span>Escanear producto</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              className="dev-add-btn"
+                              onClick={() => handleAddProduct(grupo.lugar, cli.clientKey)}
+                            >
+                              <Plus size={16} />
+                              <span>Agregar producto a devolver</span>
+                            </button>
+                          </div>
                         </div>
                       )}
                     </div>

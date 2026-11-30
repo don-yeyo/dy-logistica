@@ -4277,6 +4277,40 @@ body {
   background: rgba(56, 189, 248, 0.1);
 }
 
+.dev-client-actions-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.dev-scan-primary-btn {
+  width: 100%;
+  min-height: 40px;
+  border-radius: 10px;
+  border: 1.5px solid var(--dy-blue);
+  background: var(--dy-blue);
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  padding: 6px 10px;
+}
+
+.dark-theme .dev-scan-primary-btn {
+  background: #0284c7;
+  border-color: #38bdf8;
+}
+
+.dev-add-btn {
+  min-height: 40px;
+  height: auto;
+  padding: 6px 10px;
+}
+
 .dev-add-client-link {
   background: transparent;
   border: none;

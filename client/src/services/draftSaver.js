@@ -264,6 +264,7 @@ export async function saveDraftSection(
     }
 
     let offlineQueued = false;
+    let notificacionesEmail = null;
     if (clientesConProductos.length > 0) {
       const saveOfflineDev = async () => {
         await queuePendingControl({
@@ -290,6 +291,7 @@ export async function saveDraftSection(
         try {
           const res = await saveDevolucionesHojaRuta(txId, clientesConProductos, targetLugar || null);
           if (res && res.ok) {
+            notificacionesEmail = res.notificaciones_email || null;
             const filteredRows = targetLugar
               ? (res.rows || []).filter(
                   (r) =>
@@ -328,7 +330,7 @@ export async function saveDraftSection(
       targetLugar
     );
     dispatchDraftSaved(txId, ['devoluciones'], targetLugar);
-    return { ok: true, offlineQueued };
+    return { ok: true, offlineQueued, notificacionesEmail };
   }
 
   if (section === 'cajones') {

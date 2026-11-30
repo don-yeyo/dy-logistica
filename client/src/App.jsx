@@ -286,6 +286,7 @@ export default function App() {
       setConfirmingAll(true);
       setReminderErrorMsg(null);
       let anyOfflineQueued = false;
+      let devEmailNotice = '';
 
       for (const sec of sectionsToSave) {
         try {
@@ -297,6 +298,24 @@ export default function App() {
           });
           if (res?.offlineQueued) {
             anyOfflineQueued = true;
+          }
+          if (sec === 'devoluciones' && res?.notificacionesEmail?.habilitado) {
+            const ne = res.notificacionesEmail;
+            const parts = [];
+            if (ne.enviados > 0) {
+              parts.push(
+                `${ne.enviados} comprobante${ne.enviados === 1 ? '' : 's'} enviado${ne.enviados === 1 ? '' : 's'} por email${ne.modo_prueba ? ' (modo prueba)' : ''}`
+              );
+            }
+            if (ne.omitidos_sin_email > 0) {
+              parts.push(`${ne.omitidos_sin_email} sin email en el sistema`);
+            }
+            if (Array.isArray(ne.errores) && ne.errores.length > 0) {
+              parts.push(`${ne.errores.length} con aviso de envío`);
+            }
+            if (parts.length > 0) {
+              devEmailNotice = ` Comprobante digital: ${parts.join(', ')}.`;
+            }
           }
         } catch (secErr) {
           if (sec !== 'remitos') {
@@ -315,7 +334,7 @@ export default function App() {
       setReminderSuccessMsg(
         anyOfflineQueued
           ? `Sin conexión al servidor: los cambios (${sectionListText}) se guardaron localmente en la base temporal y se sincronizarán automáticamente.`
-          : `Se confirmaron correctamente los cambios pendientes (${sectionListText}).`
+          : `Se confirmaron correctamente los cambios pendientes (${sectionListText}).${devEmailNotice}`
       );
     } finally {
       setConfirmingAll(false);

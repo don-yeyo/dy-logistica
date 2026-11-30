@@ -3,8 +3,15 @@ jest.mock('../config/db', () => ({
   withAuditConnection: jest.fn()
 }));
 
+jest.mock('../services/emailService', () => ({
+  emailService: {
+    sendDevolucionComprobanteEmail: jest.fn().mockResolvedValue({ sent: true, simulatedTest: false })
+  }
+}));
+
 const request = require('supertest');
 const { pool, withAuditConnection } = require('../config/db');
+const { emailService } = require('../services/emailService');
 const app = require('../app');
 
 const CHOFER_USER = {
@@ -266,7 +273,8 @@ describe('HojasRutaController', () => {
     pool.query
       .mockResolvedValueOnce([[CHOFER_USER]])
       .mockResolvedValueOnce([[{ Transaccionid: 2140486, Fecha: '2026-11-30' }]])
-      .mockResolvedValueOnce([[{ id_remito_devoluciones: 51 }]]); // updatedRows
+      .mockResolvedValueOnce([[{ id_remito_devoluciones: 51 }]]) // updatedRows
+      .mockResolvedValueOnce([[{ Organizacionid: 329, Nombre: 'BRANDING', EMail: 'cli@branding.com' }]]); // org email lookup
 
     const okDev = await request(app)
       .post('/api/hojas-ruta/2140486/devoluciones')
@@ -670,7 +678,10 @@ describe('HojasRutaController - ramas adicionales de consolidación y mapeos', (
     pool.query
       .mockResolvedValueOnce([[CHOFER_USER]])
       .mockResolvedValueOnce([[{ Transaccionid: 2140486, Fecha: null }]])
-      .mockResolvedValueOnce([[]]);
+      .mockResolvedValueOnce([[]])
+      .mockResolvedValueOnce([[]]); // org email lookup vacío
+
+    emailService.sendDevolucionComprobanteEmail.mockResolvedValueOnce({ sent: false, skipped: true });
 
     const resAuto = await request(app)
       .post('/api/hojas-ruta/2140486/devoluciones')
@@ -801,5 +812,85 @@ describe('HojasRutaController - ramas adicionales de consolidación y mapeos', (
         ]
       });
     expect(resSaveCaj.status).toBe(200);
+  });
+
+  test('guardarDevoluciones cubre notificación email por cliente (enviados, omitidos, error SMTP y flag desactivado)', async () => {
+    const connOk = makeConn(jest.fn(async (sql) => {
+      if (sql.includes('FROM MOTIVO_DIFERENCIA')) return [[{ Codigo: '1', Descripcion: 'Vencido' }]];
+      if (sql.includes('SHOW COLUMNS')) return [[{ Extra: 'auto_increment' }]];
+      if (sql.includes('INSERT INTO REMITO_DEVOLUCIONES (')) return [{ insertId: 601 }];
+      return [{ affectedRows: 1 }];
+    }));
+    withAuditConnection.mockImplementation(async (_u, fn) => fn(connOk));
+
+    // Caso: 1 enviado, 1 omitido sin email, 1 fallo SMTP no bloqueante
+    process.env.ENABLE_DEVOLUCIONES_EMAIL = 'true';
+    process.env.EMAIL_TEST_MODE = 'false';
+    pool.query
+      .mockResolvedValueOnce([[CHOFER_USER]])
+      .mockResolvedValueOnce([[{ Transaccionid: 2140486, Hoja_de_ruta: '25952', Fecha: '2026-11-30' }]])
+      .mockResolvedValueOnce([[]])
+      .mockResolvedValueOnce([
+        [
+          { Organizacionid: 10, Nombre: 'Cli Email', EMail: 'a@b.com' },
+          { Organizacionid: 11, Nombre: 'Cli Sin', EMail: '' }
+        ]
+      ]);
+
+    emailService.sendDevolucionComprobanteEmail
+      .mockReset()
+      .mockResolvedValueOnce({ sent: true })
+      .mockResolvedValueOnce({ sent: false, skipped: true })
+      .mockRejectedValueOnce(new Error('SMTP timeout'));
+
+    const resMix = await request(app)
+      .post('/api/hojas-ruta/2140486/devoluciones')
+      .set('x-user-email', CHOFER_USER.email)
+      .send({
+        clientes: [
+          { id_cliente: 10, Cliente: 'Cli Email', productos: [{ id_producto: 1, Producto: 'P1', Cantidad: 1, codigo_motivo_dif: 1 }] },
+          { id_cliente: 11, Cliente: 'Cli Sin', productos: [{ id_producto: 2, Producto: 'P2', Cantidad: 1, codigo_motivo_dif: 1 }] },
+          { id_cliente: 12, Cliente: 'Cli Error', productos: [{ id_producto: 3, Producto: 'P3', Cantidad: 1, codigo_motivo_dif: 1 }] }
+        ]
+      });
+    expect(resMix.status).toBe(200);
+    expect(resMix.body.notificaciones_email.enviados).toBe(1);
+    expect(resMix.body.notificaciones_email.omitidos_sin_email).toBe(1);
+    expect(resMix.body.notificaciones_email.errores).toHaveLength(1);
+
+    // Caso error general al consultar ORGANIZACION no bloquea guardado (200)
+    pool.query
+      .mockResolvedValueOnce([[CHOFER_USER]])
+      .mockResolvedValueOnce([[{ Transaccionid: 2140486, Fecha: '2026-11-30' }]])
+      .mockResolvedValueOnce([[]])
+      .mockRejectedValueOnce(new Error('ORG lookup fail'));
+    const resOrgErr = await request(app)
+      .post('/api/hojas-ruta/2140486/devoluciones')
+      .set('x-user-email', CHOFER_USER.email)
+      .send({
+        clientes: [
+          { id_cliente: 10, Cliente: 'Cli Email', productos: [{ id_producto: 1, Producto: 'P1', Cantidad: 1, codigo_motivo_dif: 1 }] }
+        ]
+      });
+    expect(resOrgErr.status).toBe(200);
+    expect(resOrgErr.body.notificaciones_email.errores[0].cliente).toBe('General');
+
+    // Caso deshabilitado por variable de entorno
+    process.env.ENABLE_DEVOLUCIONES_EMAIL = 'false';
+    pool.query
+      .mockResolvedValueOnce([[CHOFER_USER]])
+      .mockResolvedValueOnce([[{ Transaccionid: 2140486, Fecha: '2026-11-30' }]])
+      .mockResolvedValueOnce([[]]);
+    const resDisabled = await request(app)
+      .post('/api/hojas-ruta/2140486/devoluciones')
+      .set('x-user-email', CHOFER_USER.email)
+      .send({
+        clientes: [
+          { id_cliente: 10, Cliente: 'Cli', productos: [{ id_producto: 1, Producto: 'P1', Cantidad: 1, codigo_motivo_dif: 1 }] }
+        ]
+      });
+    expect(resDisabled.status).toBe(200);
+    expect(resDisabled.body.notificaciones_email.habilitado).toBe(false);
+    delete process.env.ENABLE_DEVOLUCIONES_EMAIL;
   });
 });
