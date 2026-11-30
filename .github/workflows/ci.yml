@@ -1,0 +1,33 @@
+name: CI - Tests Unitarios y E2E
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Instalar dependencias (root, server y client)
+        run: npm run install-all
+
+      - name: Instalar Chromium para Playwright
+        run: npx --prefix client playwright install --with-deps chromium
+
+      - name: Ejecutar tests unitarios (Jest >85%) y funcionales (Playwright)
+        run: npm run test:ci
+
+      - name: Verificar build de producción del cliente
+        run: npm run build --prefix client

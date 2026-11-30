@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Lightbulb, Send, X, CheckCircle2, RefreshCw, AlertCircle } from 'lucide-react';
 import { useAuth } from '../config/AuthContext';
@@ -20,6 +20,11 @@ export default function SugerenciaModal({ isOpen, onClose, currentModule = 'Gene
   const [errorMsg, setErrorMsg] = useState(null);
   const [sentInfo, setSentInfo] = useState(null);
 
+  const sendingRef = useRef(sending);
+  const onCloseRef = useRef(onClose);
+  sendingRef.current = sending;
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!isOpen) return undefined;
     setErrorMsg(null);
@@ -29,8 +34,8 @@ export default function SugerenciaModal({ isOpen, onClose, currentModule = 'Gene
     document.body.style.overflow = 'hidden';
 
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && !sending) {
-        onClose();
+      if (e.key === 'Escape' && !sendingRef.current) {
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -39,7 +44,7 @@ export default function SugerenciaModal({ isOpen, onClose, currentModule = 'Gene
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen, sending, onClose]);
+  }, [isOpen]);
 
   if (!isOpen || typeof document === 'undefined') return null;
 

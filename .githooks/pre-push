@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+
+echo "[pre-push] Ejecutando suite completa (Jest con cobertura > 85% + Playwright E2E)..."
+npm run test:ci
+echo "[pre-push] Verificaciones aprobadas correctamente. Continuando con git push."

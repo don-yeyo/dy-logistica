@@ -1,0 +1,540 @@
+jest.mock('../api', () => ({
+  saveEntregasHojaRuta: jest.fn(),
+  saveDevolucionesHojaRuta: jest.fn(),
+  saveCajonesHojaRuta: jest.fn(),
+  submitControlRemito: jest.fn(),
+  uploadFotoRemito: jest.fn()
+}));
+
+jest.mock('../offlineStorage', () => ({
+  cacheEntregas: jest.fn().mockResolvedValue(undefined),
+  cacheDevoluciones: jest.fn().mockResolvedValue(undefined),
+  cacheCajones: jest.fn().mockResolvedValue(undefined),
+  queuePendingControl: jest.fn().mockResolvedValue(1)
+}));
+
+import {
+  saveEntregasHojaRuta,
+  saveDevolucionesHojaRuta,
+  saveCajonesHojaRuta,
+  submitControlRemito,
+  uploadFotoRemito
+} from '../api';
+import { cacheEntregas, cacheDevoluciones, cacheCajones, queuePendingControl } from '../offlineStorage';
+import { clearAllDrafts } from '../draftStorage';
+import { dataUrlToFile, isConnectivityError, saveDraftSection } from '../draftSaver';
+
+describe('draftSaver', () => {
+  const email = 'chofer@donyeyo.com.ar';
+  const hojaRuta = { Transaccionid: 2140486, Hoja_de_ruta: '25952', Fecha: '2026-11-30' };
+  const lugar = 'BULNES 1756';
+
+  beforeEach(() => {
+    localStorage.clear();
+    clearAllDrafts();
+    Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
+  });
+
+  test('dataUrlToFile e isConnectivityError cubren fallback Blob y tipos de error', () => {
+    expect(dataUrlToFile('sin-coma')).toBeNull();
+    const f1 = dataUrlToFile('data:image/jpeg;base64,SGVsbG8=', 'foto.jpg');
+    expect(f1).toBeTruthy();
+
+    // Fallback Blob cuando File constructor falla
+    const OrigFile = global.File;
+    global.File = function ThrowingFile() {
+      throw new Error('File unsupported');
+    };
+    const b1 = dataUrlToFile('data:;base64,SGVsbG8=');
+    expect(b1).toBeTruthy();
+    global.File = OrigFile;
+
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    expect(isConnectivityError(new Error('any'))).toBe(true);
+
+    Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
+    expect(isConnectivityError({ message: 'No response' })).toBe(true);
+    expect(isConnectivityError({ code: 'ECONNABORTED', response: { status: 0 } })).toBe(true);
+    expect(isConnectivityError({ code: 'ERR_NETWORK', response: { status: 0 } })).toBe(true);
+    expect(isConnectivityError({ code: 'ETIMEDOUT', response: { status: 0 } })).toBe(true);
+    expect(isConnectivityError({ response: { status: 502 } })).toBe(true);
+    expect(isConnectivityError({ response: { status: 500, data: {} } })).toBe(true);
+    expect(isConnectivityError({ response: { status: 400, data: { error: 'Validación' } } })).toBe(false);
+  });
+
+  test('entregas: skip sin cambios, legacy Hojarutaitemid, error conectividad y error no-red', async () => {
+    await expect(saveDraftSection('entregas', { email: null, hojaRuta: null })).rejects.toThrow(/Falta información/);
+
+    const skipped = await saveDraftSection('entregas', { email, hojaRuta, lugar });
+    expect(skipped.skipped).toBe(true);
+
+    // Sin ítems modificados limpia dirty y retorna
+    const noDiff = await saveDraftSection('entregas', {
+      email,
+      hojaRuta,
+      lugar,
+      draftSection: {
+        lugar,
+        items: [{ Productoid: 1, Producto: 'Salame', Remitido: 5, Entregado: 5 }],
+        entregadoMap: { 1: '5' }
+      }
+    });
+    expect(noDiff).toEqual({ ok: true, offlineQueued: false });
+
+    // Error validación
+    await expect(
+      saveDraftSection('entregas', {
+        email,
+        hojaRuta,
+        lugar,
+        draftSection: {
+          lugar,
+          items: [{ Productoid: 1, Producto: 'Salame', Remitido: 5, Entregado: 5 }],
+          entregadoMap: { 1: 'abc' }
+        }
+      })
+    ).rejects.toThrow(/cantidad entera válida/);
+
+    // Modo legacy Hojarutaitemid + error de conectividad
+    const refreshPendingCount = jest.fn();
+    saveEntregasHojaRuta.mockRejectedValueOnce({ code: 'ERR_NETWORK', response: { status: 0 } });
+    const legacyNetErr = await saveDraftSection('entregas', {
+      email,
+      hojaRuta,
+      lugar,
+      refreshPendingCount,
+      draftSection: {
+        items: [{ Hojarutaitemid: 901, Producto: 'Queso', Remitido: 3, Entregado: null }],
+        entregadoMap: { 901: '2' }
+      }
+    });
+    expect(legacyNetErr.offlineQueued).toBe(true);
+    expect(cacheEntregas).toHaveBeenCalled();
+
+    // Error 400 no de conectividad se relanza
+    saveEntregasHojaRuta.mockRejectedValueOnce({ response: { status: 400, data: { error: 'Bad' } } });
+    await expect(
+      saveDraftSection('entregas', {
+        email,
+        hojaRuta,
+        lugar,
+        draftSection: {
+          items: [{ Productoid: 1, Producto: 'P1', Remitido: 5, Entregado: 1 }],
+          entregadoMap: { 1: '4' }
+        }
+      })
+    ).rejects.toBeTruthy();
+
+    // Online exitoso
+    saveEntregasHojaRuta.mockResolvedValueOnce({ ok: true, items: [{ Productoid: 1, Entregado: 4 }] });
+    const onlineOk = await saveDraftSection('entregas', {
+      email,
+      hojaRuta,
+      lugar,
+      draftSection: {
+        lugar,
+        items: [{ Productoid: 1, Producto: 'P1', Remitido: 5, Entregado: 5 }],
+        entregadoMap: { 1: '4' }
+      }
+    });
+    expect(onlineOk.offlineQueued).toBe(false);
+
+    // Offline directo
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    const offlineOk = await saveDraftSection('entregas', {
+      email,
+      hojaRuta,
+      lugar,
+      refreshPendingCount,
+      draftSection: {
+        items: [{ Productoid: 2, Producto: 'P2', Remitido: 3, Entregado: null }],
+        entregadoMap: { 2: '3' }
+      }
+    });
+    expect(offlineOk.offlineQueued).toBe(true);
+  });
+
+  test('devoluciones: validaciones, online, conectividad error y offline (flattenGruposToRows)', async () => {
+    await expect(
+      saveDraftSection('devoluciones', {
+        email,
+        hojaRuta,
+        lugar,
+        draftSection: {
+          grupos: [{ lugar, clientes: [{ Cliente: 'Cli', id_cliente: 1, productos: [{ Cantidad: '1' }] }] }]
+        }
+      })
+    ).rejects.toThrow(/producto válido/);
+
+    await expect(
+      saveDraftSection('devoluciones', {
+        email,
+        hojaRuta,
+        lugar,
+        draftSection: {
+          grupos: [{ lugar, clientes: [{ Cliente: 'Cli', id_cliente: 1, productos: [{ id_producto: 1, Cantidad: '0', Motivo: 'R' }] }] }]
+        }
+      })
+    ).rejects.toThrow(/cantidad > 0/);
+
+    await expect(
+      saveDraftSection('devoluciones', {
+        email,
+        hojaRuta,
+        lugar,
+        draftSection: {
+          grupos: [{ lugar, clientes: [{ Cliente: 'Cli', id_cliente: 1, productos: [{ id_producto: 1, Cantidad: '2', Motivo: '' }] }] }]
+        }
+      })
+    ).rejects.toThrow(/motivo es obligatorio/);
+
+    // Error de conectividad -> queue offline + flattenGruposToRows (con cliente con y sin productos)
+    const refreshPendingCount = jest.fn();
+    saveDevolucionesHojaRuta.mockRejectedValueOnce({ code: 'ECONNABORTED', response: { status: 0 } });
+    const devFallback = await saveDraftSection('devoluciones', {
+      email,
+      hojaRuta,
+      lugar,
+      refreshPendingCount,
+      draftSection: {
+        lugar,
+        grupos: [
+          {
+            lugar,
+            clientes: [
+              { id_cliente: 1, Cliente: 'Cli Sin Prods', productos: [] },
+              {
+                id_cliente: 2,
+                Cliente: 'Cli Con Prods',
+                productos: [
+                  { id_producto: 10, Producto: 'Salame', Cantidad: '2', codigo_motivo_dif: 1, Motivo: 'Rotura', Tipo: 'Virtual' }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    });
+    expect(devFallback.offlineQueued).toBe(true);
+    expect(cacheDevoluciones).toHaveBeenCalled();
+
+    // Online exitoso
+    saveDevolucionesHojaRuta.mockResolvedValueOnce({
+      ok: true,
+      rows: [{ Lugar_de_Entrega: lugar, id_remito_devoluciones_item: 1 }]
+    });
+    const devOnline = await saveDraftSection('devoluciones', {
+      email,
+      hojaRuta,
+      lugar,
+      draftSection: {
+        lugar,
+        grupos: [
+          {
+            lugar,
+            clientes: [
+              {
+                id_cliente: 2,
+                Cliente: 'Cli Con Prods',
+                productos: [{ id_producto: 10, Producto: 'Salame', Cantidad: '1', codigo_motivo_dif: 1, Motivo: 'Vencido', Tipo: 'Físico' }]
+              }
+            ]
+          }
+        ]
+      }
+    });
+    expect(devOnline.offlineQueued).toBe(false);
+
+    // Offline directo
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    const devOffline = await saveDraftSection('devoluciones', {
+      email,
+      hojaRuta,
+      lugar,
+      draftSection: {
+        grupos: [
+          {
+            lugar,
+            clientes: [
+              {
+                id_cliente: 2,
+                Cliente: 'Cli Con Prods',
+                productos: [{ id_producto: 10, Producto: 'Salame', Cantidad: '1', codigo_motivo_dif: 1, Motivo: 'Vencido', Tipo: 'Físico' }]
+              }
+            ]
+          }
+        ]
+      }
+    });
+    expect(devOffline.offlineQueued).toBe(true);
+  });
+
+  test('cajones: validaciones, fallback red y offline directo', async () => {
+    await expect(
+      saveDraftSection('cajones', {
+        email,
+        hojaRuta,
+        lugar,
+        draftSection: {
+          items: [{ Cliente: 'Cli', cajones_entregados: '-2' }]
+        }
+      })
+    ).rejects.toThrow(/enteros >= 0/);
+
+    saveCajonesHojaRuta.mockRejectedValueOnce({ code: 'ERR_NETWORK', message: 'timeout' });
+    const cajNet = await saveDraftSection('cajones', {
+      email,
+      hojaRuta,
+      lugar,
+      draftSection: {
+        lugar,
+        items: [{ Id_etapa: '2140486-1', id_cliente: 1, Cliente: 'Cli', cajones_entregados: '5', cajones_devueltos: '2', pallets_entregados: '1', pallets_devueltos: '0', observaciones: 'Ok' }]
+      }
+    });
+    expect(cajNet.offlineQueued).toBe(true);
+    expect(cacheCajones).toHaveBeenCalled();
+
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    const cajOff = await saveDraftSection('cajones', {
+      email,
+      hojaRuta,
+      lugar,
+      draftSection: {
+        items: [{ id_cliente: 1, Cliente: 'Cli', cajones_entregados: '1', cajones_devueltos: '0', pallets_entregados: '0', pallets_devueltos: '0' }]
+      }
+    });
+    expect(cajOff.offlineQueued).toBe(true);
+  });
+
+  test('remitos: validaciones, extraKeys, fallo uploadFoto (no bloquea), error red, offline y sección desconocida', async () => {
+    await expect(
+      saveDraftSection('remitos', {
+        email,
+        hojaRuta,
+        lugar,
+        draftSection: { byRemitoId: { 1: { remitoId: 1, ejemplaresMap: {} } } }
+      })
+    ).rejects.toThrow(/al menos un ejemplar/);
+
+    await expect(
+      saveDraftSection('remitos', {
+        email,
+        hojaRuta,
+        lugar,
+        draftSection: { byRemitoId: { 1: { remitoId: 1, ejemplaresMap: { ORIGINAL: { ejemplar: 'ORIGINAL' } } } } }
+      })
+    ).rejects.toThrow(/al menos un firmante/);
+
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    uploadFotoRemito.mockRejectedValueOnce(new Error('Upload down'));
+    submitControlRemito.mockRejectedValueOnce({ code: 'ERR_NETWORK', response: { status: 0 } });
+    const refreshPendingCount = jest.fn();
+
+    const remNetErr = await saveDraftSection('remitos', {
+      email,
+      hojaRuta,
+      lugar,
+      refreshPendingCount,
+      draftSection: {
+        byRemitoId: {
+          777: {
+            remitoId: 777,
+            comprobante: 'R-777',
+            signatureInfo: { firma_digital_base64: 'data:image/png;base64,LEGACY', firma_receptor_aclaracion: 'Leg', firma_receptor_dni: '11' },
+            ejemplaresMap: {
+              CUSTOM_EJ: {
+                ejemplar: 'OTRO',
+                firmado_cliente: false,
+                firmado_intermediario: true,
+                no_firmado: false,
+                capturedPhotoDataUrl: 'data:image/jpeg;base64,SGVsbG8='
+              }
+            }
+          }
+        }
+      }
+    });
+    expect(remNetErr.offlineQueued).toBe(true);
+    expect(queuePendingControl).toHaveBeenCalled();
+    warnSpy.mockRestore();
+
+    // Offline directo en remitos + FIRMADO_AMBOS
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    const remOff = await saveDraftSection('remitos', {
+      email,
+      hojaRuta,
+      lugar,
+      refreshPendingCount,
+      draftSection: {
+        byRemitoId: {
+          778: {
+            remitoId: 778,
+            ejemplaresMap: {
+              ORIGINAL: { ejemplar: 'ORIGINAL', firmado_cliente: true, firmado_intermediario: true, no_firmado: false }
+            }
+          }
+        }
+      }
+    });
+    expect(remOff.offlineQueued).toBe(true);
+
+    const unknownRes = await saveDraftSection('desconocida', {
+      email,
+      hojaRuta,
+      lugar,
+      draftSection: { dummy: true }
+    });
+    expect(unknownRes).toEqual({ ok: false });
+  });
+
+  test('remitos cubre uploadFoto con ok=false y hojaRuta sin Fecha', async () => {
+    uploadFotoRemito.mockResolvedValueOnce({ ok: false });
+    submitControlRemito.mockResolvedValueOnce({ ok: true });
+
+    const res = await saveDraftSection('remitos', {
+      email,
+      hojaRuta: { Transaccionid: 2140486 },
+      lugar,
+      draftSection: {
+        byRemitoId: {
+          779: {
+            remitoId: 779,
+            ejemplaresMap: {
+              ORIGINAL: {
+                ejemplar: 'ORIGINAL',
+                firmado_cliente: false,
+                firmado_intermediario: false,
+                no_firmado: true,
+                capturedPhotoDataUrl: 'data:image/jpeg;base64,SGVsbG8='
+              }
+            }
+          }
+        }
+      }
+    });
+    expect(res.ok).toBe(true);
+  });
+
+  test('remitos cubre uploadFoto ok=true, foto_url existente, error de subida, legacySig vacío y ejemplar extra', async () => {
+    uploadFotoRemito
+      .mockResolvedValueOnce({
+        ok: true,
+        foto: { url: '/uploads/f.jpg', fileName: 'f.jpg', sharepointUrl: 'https://sp/f.jpg' }
+      })
+      .mockRejectedValueOnce(new Error('upload crash'));
+    submitControlRemito.mockResolvedValue({ ok: true });
+
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const res = await saveDraftSection('remitos', {
+      email,
+      hojaRuta: { Transaccionid: 2140486 },
+      lugar,
+      draftSection: {
+        byRemitoId: {
+          880: {
+            remitoId: 880,
+            signatureInfo: {
+              firma_digital_base64: 'data:image/png;base64,QUFB'
+            },
+            ejemplaresMap: {
+              ORIGINAL: {
+                ejemplar: 'ORIGINAL',
+                firmado_cliente: true,
+                capturedPhotoDataUrl: 'data:image/jpeg;base64,SGVsbG8='
+              },
+              DUPLICADO: {
+                ejemplar: 'DUPLICADO',
+                firmado_intermediario: true,
+                foto_url: '/uploads/ya-subida.jpg',
+                capturedPhotoDataUrl: 'data:image/jpeg;base64,SGVsbG8='
+              },
+              QUINTUPLICADO: {
+                ejemplar: 'QUINTUPLICADO',
+                no_firmado: true,
+                capturedPhotoDataUrl: 'data:image/jpeg;base64,SGVsbG8='
+              }
+            }
+          }
+        }
+      }
+    });
+
+    expect(res.ok).toBe(true);
+    expect(uploadFotoRemito).toHaveBeenCalledTimes(2);
+    expect(warnSpy).toHaveBeenCalled();
+    warnSpy.mockRestore();
+  });
+
+  test('entregas, devoluciones y cajones cubren campos opcionales omitidos y fallbacks', async () => {
+    saveEntregasHojaRuta.mockResolvedValueOnce({ ok: true });
+    saveDevolucionesHojaRuta.mockResolvedValueOnce({ ok: true, rows: [{ Lugar_de_Entrega: 'DEPOSITO X' }] });
+    saveCajonesHojaRuta.mockResolvedValueOnce({ ok: true });
+
+    const r1 = await saveDraftSection('entregas', {
+      email,
+      hojaRuta: { Transaccionid: 2140486 },
+      lugar: '',
+      draftSection: {
+        items: [
+          { Productoid: 10, Producto: 'Soda', Remitido: 5, Entregado: null },
+          { Hojarutaitemid: 20, Producto: 'Agua', Remitido: 3, Entregado: 3 }
+        ],
+        entregadoMap: { 10: '5', 20: '2' }
+      }
+    });
+    expect(r1.ok).toBe(true);
+    expect(cacheEntregas).toHaveBeenCalled();
+
+    const r2 = await saveDraftSection('devoluciones', {
+      email,
+      hojaRuta: { Transaccionid: 2140486 },
+      lugar: '',
+      draftSection: {
+        lugar: 'DEPOSITO X',
+        grupos: [
+          {
+            clientes: [
+              { id_cliente: 1, Cliente: 'Vacío', productos: [] },
+              {
+                id_cliente: 2,
+                Cliente: 'Bar Centro',
+                productos: [
+                  {
+                    id_producto: 500,
+                    Producto: 'Bidón 20L',
+                    Cantidad: 2,
+                    codigo_motivo_dif: 'M1',
+                    Motivo: '  Roto  ',
+                    Tipo: 'Virtual'
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    });
+    expect(r2.ok).toBe(true);
+    expect(cacheDevoluciones).toHaveBeenCalled();
+
+    const r3 = await saveDraftSection('cajones', {
+      email,
+      hojaRuta: { Transaccionid: 2140486 },
+      lugar: '',
+      draftSection: {
+        items: [
+          {
+            Cliente: 'Bar Centro',
+            cajones_entregados: '',
+            cajones_devueltos: null,
+            pallets_entregados: undefined,
+            pallets_devueltos: 1
+          }
+        ]
+      }
+    });
+    expect(r3.ok).toBe(true);
+    expect(cacheCajones).toHaveBeenCalled();
+  });
+});

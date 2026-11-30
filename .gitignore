@@ -40,3 +40,12 @@ server/uploads/*
 scratch/
 temp/
 pendientes.txt
+
+# Test artifacts & coverage
+coverage/
+client/coverage/
+server/coverage/
+client/playwright-report/
+client/test-results/
+playwright-report/
+test-results/

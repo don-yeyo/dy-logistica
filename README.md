@@ -170,6 +170,23 @@ npm run dev
 
 ---
 
+## 🧪 Testing, Cobertura y Control Pre-Push
+
+El proyecto cuenta con pruebas unitarias (**Jest**) para backend y frontend, pruebas funcionales E2E (**Playwright**), un umbral obligatorio de cobertura superior al **85%** y compuerta automática previa al `git push`.
+
+### Comandos Disponibles
+* `npm test` / `npm run test:unit` — Ejecuta Jest en backend y frontend validando el umbral mínimo global de cobertura (**85%** en `statements`, `branches`, `functions` y `lines`).
+* `npm run test:unit:server` — Ejecuta las suites de API/controladores/servicios/middleware en `server/__tests__/`.
+* `npm run test:unit:client` — Ejecuta las suites unitarias del cliente en `client/src/services/__tests__/`.
+* `npm run test:e2e` — Ejecuta la suite funcional End-to-End con Playwright (`client/e2e/`). Requiere `npx --prefix client playwright install chromium` la primera vez.
+* `npm run test:ci` — Ejecuta el pipeline completo (`test:unit` + `test:e2e`).
+
+### Compuerta Local (`pre-push`) y CI
+* **Hook Git local** ([`.githooks/pre-push`](.githooks/pre-push)): configurado mediante `git config core.hooksPath .githooks` (también incluido en `npm run prepare`), bloquea cualquier `git push` si fallan los tests unitarios, los tests E2E o si la cobertura es inferior al 85% en cualquiera de las 4 métricas.
+* **GitHub Actions** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): ejecuta `npm run test:ci` y el build de producción en `push` y `pull_request` sobre `main`.
+
+---
+
 ## 🔌 Endpoints Principales de la API
 
 ### Autenticación y App Móvil
