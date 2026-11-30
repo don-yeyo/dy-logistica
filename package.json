@@ -1,6 +1,6 @@
 {
   "name": "dy-logistica-app",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "description": "PWA para choferes de Don Yeyo S.A. - Control y registro de firmas de remitos en ruta",
   "scripts": {
     "dev": "concurrently \"npm run dev --prefix server\" \"npm run dev --prefix client\"",

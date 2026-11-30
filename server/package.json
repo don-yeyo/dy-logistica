@@ -1,6 +1,6 @@
 {
   "name": "dy-logistica-app-server",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "description": "Backend API para PWA de Logística y Control de Firmas Don Yeyo S.A.",
   "main": "index.js",
   "scripts": {
