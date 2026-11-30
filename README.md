@@ -13,9 +13,9 @@ Plataforma logística integral para **Don Yeyo S.A.** conectada directamente a l
    - **Proceso encadenado por Lugar de Entrega**: flujo guiado en pasos (**Paso 1: Hoja de Ruta** en `Inicio` → **Paso 2: Lugar de Entrega** en `Lugares` → **Paso 3+: Entregas / Devoluciones / Cajones y Pallets / Remitos**). Al elegir hoja de ruta salta automáticamente a `Lugares`; una vez elegido el lugar se habilitan las secciones operativas y salta a `Entregas`. El header unificado (`HojaRutaHeader`) muestra la Hoja de Ruta, **Transporte**, **Camión**, **Acoplado** y el **Lugar activo** con acceso directo a cambiarlo.
    - **Barra inferior interactiva y avisos visuales**: navegación de 6 módulos (`Inicio`, `Lugares`, `Entregas`, `Devol.`, `Cajones`, `Remitos`) con bloqueo progresivo hasta definir Hoja de Ruta y Lugar, e indicador circular rojo sobre las secciones (y lugares en `LugaresPage`) que tienen cambios locales pendientes de confirmar.
    - **Entregas consolidadas por producto**: listado único agrupado por `Productoid` para el lugar seleccionado (sumando los remitidos de todos sus remitos sin necesidad de desplegar remito por remito), prellenado de `Entregado = Remitido`, controles `-`/`+` con autoselección y color diferenciado. Persiste el consolidado en `APP_ENTREGAS_LUGAR` y distribuye las cantidades en `HOJA_RUTA_ITEM_REMITO` en lotes (`DB_BULK_UPDATE_CHUNK_SIZE`).
-   - **Devoluciones**: registro maestro-detalle filtrado por el lugar de entrega seleccionado (`REMITO_DEVOLUCIONES`, `REMITO_DEVOLUCIONES_ITEMS`) con selector acotado únicamente a los **clientes habituales del chofer en esa hoja de ruta y lugar de entrega** (`CLIENTES_HABITUALES_DIAS_ATRAS`), escaneo de código de barras o ingreso manual **MTX**, buscador predictivo estricto de productos (`ProductCombobox`), controles `-`/`+`, motivos obligatorios ordenados alfabéticamente e interruptor **"Con retorno del producto" / "Sin retorno del producto"**.
+   - **Devoluciones (Etapa 1 - Flujo Unificado)**: registro maestro-detalle filtrado por el lugar de entrega seleccionado (`REMITO_DEVOLUCIONES`, `REMITO_DEVOLUCIONES_ITEMS`) para todos los clientes sin bifurcaciones especiales, priorizando el **escaneo ágil de código de barras (MTX)** con cámara (`BarcodeScanner`), buscador predictivo estricto (`ProductCombobox`), controles `-`/`+`, motivos obligatorios ordenados alfabéticamente, interruptor **"Con retorno del producto" / "Sin retorno del producto"**, y **envío automático de comprobante digital por email** al cliente (con soporte `DEVOLUCIONES_EMAIL_BCC` y redirección segura en `EMAIL_TEST_MODE`).
    - **Cajones y Pallets**: control filtrado por clientes del lugar seleccionado con selector acotado a los clientes habituales del chofer en ese lugar (o carga manual), seguimiento paralelo de **Cajones** (`ENTREGADOS` / `DEVUELTOS`) y **Pallets** (`ENTREGADOS` / `DEVUELTOS`), observaciones y persistencia en `APP_CAJONES_PALLETS` (con sincronización no bloqueante hacia `REMITO_CAJONES`).
-   - **Remitos por Lugar (actuales + viajes anteriores pendientes)**: escaneo 1D, filtrado automático por lugar de entrega incluyendo todos los remitos de la hoja de ruta actual más remitos pendientes de viajes anteriores dentro de `REMITOS_LUGAR_DIAS_ATRAS` (`< REMITO_EJEMPLARES_ESPERADOS_DEFAULT` en `APP_REMITO_EJEMPLARES`), filtros rápidos (`Todos`, `Viaje actual`, `Viajes anteriores pendientes`), recepción **multi-ejemplar** (`Original`, `Duplicado`, `Triplicado`, `Cuatriplicado`, `Recepción Valorizada`, `Otro`) con formularios apilados uno debajo del otro, múltiples firmantes combinables por ejemplar (`Cliente`, `Intermediario` o `No Firmado`), **Firma Digital individual por ejemplar**, fotografía individual por ejemplar comprimida al 70% JPEG y subida a SharePoint / Power Automate.
+   - **Remitos (*Camera-First*, sin ejemplares)**: requiere haber seleccionado Hoja de Ruta y Lugar de Entrega para preservar trazabilidad/auditoría y abre directamente el **escáner 1D por cámara** (`ScanHome`) con acceso secundario a **`Ver pendientes`** (`RemitosList`). Permite levantar cualquier remito activo aunque pertenezca a otro recorrido/chofer, elimina la selección de ejemplares (*Original / Duplicado / Triplicado*), permite marcar múltiples firmantes (**`Firma Cliente`** y/o **`Firma Distribuidor / Intermediario`**) e impone controles obligatorios configurables por env vars (**foto del remito físico**, **firma digital en pantalla** y **DNI numérico**). Soporta re-escaneo para sumar la firma faltante o actualizar evidencias.
    - **Borradores persistentes, Guardado Global y Recordatorio**: memoria local en `localStorage` (`draftStorage.js`) segmentada por chofer, hoja de ruta y lugar de entrega para mantener acordeones y ediciones entre pantallas; botón flotante azul único (`SaveFab`) visible en todas las pantallas cuando hay modificaciones pendientes; modal bloqueante con spinner durante el guardado; y modal recordatorio automático tras `VITE_UNSAVED_REMINDER_SECONDS` segundos continuos sin actividad del usuario (mouse, teclado, clics, taps o scroll) mientras existan cambios sin confirmar, sobre toda la pantalla y con bloqueo de scroll del fondo.
    - **Sugerencias de mejoras del sistema**: accesible desde el **Drawer** y desde el **menú desplegable del avatar** (tanto en la App Móvil como en el Gestor de Escritorio) para enviar propuestas o reportes directamente por correo SMTP (`SUGERENCIAS_EMAILS_DESTINO`) con respaldo en `APP_SUGERENCIAS`.
    - **Modo Offline completo con respaldo ante fallos de red**: almacenamiento en IndexedDB (`idb`) por combinación `(hoja de ruta, lugar de entrega)` tanto cuando el teléfono está sin señal como ante cortes/timeouts contra el servidor, con sincronización automática al recuperar conectividad.
@@ -61,7 +61,8 @@ dy_logistica_app/
 │       ├── config/
 │       │   ├── AuthContext.jsx # SSO Microsoft + acquireTokenSilent + Sync Offline
 │       │   ├── ThemeContext.jsx
-│       │   └── msalConfig.js
+│       │   ├── msalConfig.js
+│       │   └── remitosConfig.js # Reglas configurables de foto/firma/DNI en Remitos
 │       ├── components/        # HojaRutaHeader, BottomNav, SaveFab, ProductCombobox, SignaturePad, etc.
 │       ├── pages/             # Páginas PWA Mobile (LugaresPage, EntregasPage, etc.) + Login SSO
 │       ├── pages/admin/       # Gestor de Escritorio (Dashboard, Seguimiento, Usuarios, Auditoría)
@@ -139,16 +140,18 @@ node server/setup_glog_app.js
 | `MAX_VIAJES_HISTORICOS_DEFAULT` | `4` (cantidad histórica de remitos) |
 | `MAX_HOJAS_RUTA_LIST` | `20` (cantidad máxima de hojas de ruta en app móvil) |
 | `HOJAS_RUTA_DIAS_ATRAS`, `HOJAS_RUTA_DIAS_ADELANTE` | Ventana de días hacia atrás (`1`) y adelante (`1`) respecto de hoy para listar hojas de ruta al chofer |
-| `REMITO_EJEMPLARES_ESPERADOS_DEFAULT` | Cantidad mínima de ejemplares registrados en `APP_REMITO_EJEMPLARES` para considerar completo un remito (`2`) |
+| `REMITO_EJEMPLARES_ESPERADOS_DEFAULT` | Configuración legacy en `APP_REMITO_EJEMPLARES` (`2`) |
+| `REMITO_REQUIRE_PHOTO`, `REMITO_REQUIRE_SIGNATURE`, `REMITO_REQUIRE_DNI` | Validaciones obligatorias en backend para confirmar remitos (`true`/`false`) |
 | `REMITOS_LUGAR_DIAS_ATRAS` | Días hacia atrás (`30`) para incluir remitos pendientes de viajes anteriores en el mismo lugar de entrega |
 | `CLIENTES_HABITUALES_DIAS_ATRAS` | Días hacia atrás (`180`) para acotar el selector de clientes en Devoluciones y Cajones a los habituales del chofer en ese destino |
 | `ADMIN_DEFAULT_PAGE_SIZE`, `ADMIN_MAX_PAGE_SIZE` | Tamaño de página por defecto (`15`) y máximo (`100`) en grillas del Gestor de Escritorio |
 | `AZURE_AD_TENANT_ID`, `AZURE_AD_CLIENT_ID`, `AZURE_AD_CLIENT_SECRET` | Credenciales de Microsoft Entra ID |
 | `ENABLE_SHAREPOINT_UPLOAD`, `POWERAUTOMATE_URL`, `SHAREPOINT_FQDN` | Envío de fotos a SharePoint |
 | `SUGERENCIAS_EMAILS_DESTINO` | Lista de emails destino separados por coma para recibir sugerencias de mejora |
+| `ENABLE_DEVOLUCIONES_EMAIL`, `DEVOLUCIONES_EMAIL_BCC` | Envío automático de comprobante de devolución al cliente (`true`) y copia oculta interna opcional |
 | `ALERTA_SMTP_HOST`, `ALERTA_SMTP_PORT`, `ALERTA_SMTP_USER`, `ALERTA_SMTP_PASSWORD`, `ALERTA_SMTP_NAME`, `ALERTA_SMTP_ENCRYPT` | Servidor SMTP primario para envío de sugerencias y notificaciones internas |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM_NAME`, `SMTP_FROM_EMAIL` | Servidor SMTP de respaldo ante fallos del primario |
-| `EMAIL_TEST_MODE`, `EMAIL_TEST_RECIPIENT`, `EMAIL_LOGO_URL` | Interceptación segura de correos en pruebas y logo institucional HTML |
+| `EMAIL_TEST_MODE`, `EMAIL_TEST_RECIPIENT`, `EMAIL_LOGO_URL` | Interceptación segura de correos en pruebas (anula CC/BCC reales y redirige solo a `EMAIL_TEST_RECIPIENT`) y logo HTML |
 
 #### Frontend (`client/.env`)
 | Variable | Ejemplo / Descripción |
@@ -160,6 +163,7 @@ node server/setup_glog_app.js
 | `VITE_UNSAVED_REMINDER_SECONDS` | Segundos tras cambios locales sin confirmar para mostrar el modal recordatorio al chofer (`60`) |
 | `VITE_API_TIMEOUT_MS` | Timeout en milisegundos para peticiones HTTP hacia la API (`30000`) |
 | `VITE_IMAGE_COMPRESSION_QUALITY`, `VITE_IMAGE_MAX_WIDTH`, `VITE_IMAGE_MAX_HEIGHT` | Compresión de imágenes JPEG al 70% |
+| `VITE_REMITO_REQUIRE_PHOTO`, `VITE_REMITO_REQUIRE_SIGNATURE`, `VITE_REMITO_REQUIRE_DNI` | Controles UI obligatorios en `RemitoDetail` para habilitar `Confirmar / Guardar Remito` (`true`/`false`) |
 
 ### 5. Iniciar en Modo Desarrollo
 ```bash

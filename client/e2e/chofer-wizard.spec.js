@@ -1,6 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { installMockApi } from './fixtures/mockApi.js';
 
+const PNG_1X1_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
 test.describe('App Móvil Chofer - Flujo Encadenado por Lugar de Entrega', () => {
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -11,7 +14,7 @@ test.describe('App Móvil Chofer - Flujo Encadenado por Lugar de Entrega', () =>
     });
   });
 
-  test('completa wizard Inicio -> Lugares -> Entregas -> Devoluciones -> Cajones/Pallets -> Remitos -> Sugerencias', async ({ page }) => {
+  test('completa wizard Inicio -> Lugares -> Entregas -> Devoluciones (escaneo) -> Cajones -> Remitos (Camera-First sin ejemplares) -> Sugerencias', async ({ page }) => {
     const mock = await installMockApi(page, 'chofer.perez@donyeyo.com.ar');
     await page.goto('/');
 
@@ -29,8 +32,8 @@ test.describe('App Móvil Chofer - Flujo Encadenado por Lugar de Entrega', () =>
     await expect(page.getByRole('heading', { name: 'Lugares de Entrega' })).toBeVisible();
     await expect(page.getByText(mock.LUGAR_CAPILLA)).toBeVisible();
 
-    // Sin Lugar seleccionado, intentar ir a Entregas muestra modal "Seleccione un Lugar de Entrega"
-    await page.locator('.bottom-nav-btn', { hasText: 'Entregas' }).click();
+    // Sin Lugar seleccionado, intentar ir a Remitos exige elegir Lugar primero (auditoría)
+    await page.locator('.bottom-nav-btn', { hasText: 'Remitos' }).click();
     await expect(page.getByText('Seleccione un Lugar de Entrega')).toBeVisible();
     await page.getByRole('button', { name: 'Entendido' }).click();
 
@@ -48,21 +51,35 @@ test.describe('App Móvil Chofer - Flujo Encadenado por Lugar de Entrega', () =>
     await page.getByRole('button', { name: 'Aceptar' }).click();
     expect(mock.getState().calls.entregasPut).toBeGreaterThanOrEqual(1);
 
-    // Devoluciones: con 1 cliente el acordeón abre automáticamente; modal solo muestra habituales
+    // Devoluciones: flujo único sin devolución libre, escaneo MTX destacado + clientes habituales
     await page.locator('.bottom-nav-btn', { hasText: 'Devol.' }).click();
     await expect(page.getByText('BRANDING TEAM S.A.')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Agregar producto a devolver' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Escanear producto' })).toBeVisible();
 
-    await page.getByRole('button', { name: 'Agregar producto a devolver' }).click();
+    // Probar agregado por escaneo manual MTX
+    await page.getByRole('button', { name: 'Escanear producto' }).click();
+    await expect(page.getByText('Escanear Producto (MTX)')).toBeVisible();
+    await page.getByRole('button', { name: 'Ingresar MTX manualmente' }).click();
+    await page.locator('.scanner-manual-input').fill('7795293202158');
+    await page.getByRole('button', { name: 'Seleccionar Producto' }).click();
     await expect(page.getByText('Con retorno del producto')).toBeVisible();
 
-    // Verificar modal acotado de clientes habituales
+    // Seleccionar motivo en la fila recién agregada y verificar comprobante digital al guardar
+    await page.locator('select.dev-green-input').first().selectOption('1');
+    await expect(saveFab).toBeVisible();
+    await saveFab.click();
+    await expect(page.getByText('Cambios Confirmados')).toBeVisible();
+    await expect(page.getByText(/comprobante enviado por email/i)).toBeVisible();
+    await page.getByRole('button', { name: 'Aceptar' }).click();
+    expect(mock.getState().calls.devolucionesPost).toBe(1);
+
+    // Verificar modal acotado de clientes habituales en Devoluciones
     await page.getByRole('button', { name: /Agregar cliente para devolución/i }).click();
     await expect(page.getByText(`Clientes habituales en ${mock.LUGAR_CAPILLA}`)).toBeVisible();
     await expect(page.getByText('WAGGON S.R.L. (Habitual)')).toBeVisible();
     await page.locator('.dev-client-picker-item', { hasText: 'WAGGON S.R.L.' }).click();
 
-    // Cajones y Pallets: con 1 cliente no muestra resumen; al agregar 2do cliente habitual sí lo muestra
+    // Cajones y Pallets
     await page.locator('.bottom-nav-btn', { hasText: 'Cajones' }).click();
     await expect(page.getByText('PALLETS ENTREGADOS')).toBeVisible();
     await expect(page.locator('.cajones-pallets-summary')).toHaveCount(0);
@@ -72,33 +89,71 @@ test.describe('App Móvil Chofer - Flujo Encadenado por Lugar de Entrega', () =>
     await expect(page.locator('.cajones-pallets-summary')).toBeVisible();
     await expect(page.getByText('Resumen del lugar · 2 clientes')).toBeVisible();
 
-    // Remitos: actuales + viajes anteriores pendientes, formularios apilados, firma por ejemplar y "Volver a Remitos"
+    // Remitos: vista por defecto Camera-First + botón secundario "Ver pendientes"
     await page.locator('.bottom-nav-btn', { hasText: 'Remitos' }).click();
+    await expect(page.getByRole('heading', { name: 'Escanear Remito' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Ver pendientes/i })).toBeVisible();
+
+    // Buscar manualmente remito de OTRO recorrido / hoja de ruta (990001)
+    await page.getByRole('button', { name: 'Ingresar número manualmente' }).click();
+    await page.locator('.scanner-manual-input').fill('990001');
+    await page.getByRole('button', { name: 'Buscar Remito' }).click();
+
+    await expect(page.getByText('R-0099-000123')).toBeVisible();
+    await expect(page.getByText(/Este remito pertenece a otra Hoja de Ruta/i)).toBeVisible();
+    await expect(page.getByText('¿Qué ejemplares recibiste?')).toHaveCount(0);
+
+    // Confirmar / Guardar Remito deshabilitado hasta completar Firmante + Foto + Firma Digital + DNI numérico
+    const confirmBtn = page.getByRole('button', { name: /Confirmar \/ Guardar Remito/i });
+    await expect(confirmBtn).toBeDisabled();
+
+    await page.getByRole('button', { name: 'Firma Cliente', exact: true }).click();
+    await expect(confirmBtn).toBeDisabled();
+
+    // Cargar fotografía física del remito
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'remito.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(PNG_1X1_BASE64, 'base64')
+    });
+    await expect(page.getByText('Foto adjunta')).toBeVisible();
+    await expect(confirmBtn).toBeDisabled();
+
+    // Registrar firma digital en pantalla
+    await page.getByRole('button', { name: /Registrar Firma Digital/i }).click();
+    const canvasBox = await page.locator('canvas.signature-canvas').boundingBox();
+    await page.mouse.move(canvasBox.x + 30, canvasBox.y + 40);
+    await page.mouse.down();
+    await page.mouse.move(canvasBox.x + 150, canvasBox.y + 90);
+    await page.mouse.up();
+    await page.getByRole('button', { name: 'Confirmar Firma' }).click();
+    await expect(page.getByText('Firma digital capturada')).toBeVisible();
+    await expect(confirmBtn).toBeDisabled();
+
+    // Ingresar DNI numérico y aclaración -> habilita Confirmar / Guardar Remito
+    await page.locator('#remito-dni-input').fill('30123456');
+    await page.locator('#remito-aclaracion-input').fill('Juan Pérez');
+    await expect(confirmBtn).toBeEnabled();
+
+    await confirmBtn.click();
+    await expect(page.getByText('¡Control Registrado!')).toBeVisible();
+    expect(mock.getState().calls.remitoControlPut).toBe(1);
+    await expect(page.getByText('¡Control Registrado!')).toBeHidden({ timeout: 5000 });
+
+    // Ir al listado secundario ("Ver pendientes") y re-abrir un remito ya registrado para sumar firma faltante
+    await page.getByRole('button', { name: /Ver pendientes/i }).click();
     await expect(page.getByText('R-0050-008001')).toBeVisible();
     await expect(page.getByText('R-0050-007900')).toBeVisible();
 
-    await page.getByText('R-0050-008001').click();
-    await expect(page.getByText('¿Qué ejemplares recibiste?')).toBeVisible();
-    await expect(page.getByRole('button', { name: /Volver a Remitos/i })).toBeVisible();
-
-    // Seleccionar Triplicado y Cuatriplicado -> ambos formularios visibles apilados con firma individual
-    await page.locator('.ejemplar-btn-triplicado').click();
-    await page.locator('.ejemplar-btn-cuatriplicado').click();
-    await expect(page.locator('.ejemplar-editor-panel')).toHaveCount(2);
-    await expect(page.getByRole('button', { name: /Registrar Firma Digital · Triplicado/i })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Registrar Firma Digital · Cuatriplicado/i })).toBeVisible();
-
-    // Marcar Cliente en ambos ejemplares y confirmar
-    const cards = page.locator('.ejemplar-editor-panel');
-    await cards.nth(0).getByRole('button', { name: 'Cliente' }).click();
-    await cards.nth(1).getByRole('button', { name: 'Cliente' }).click();
-    await page.getByRole('button', { name: 'Confirmar', exact: true }).click();
+    await page.getByText('R-0050-007900').click();
+    await expect(page.getByText(/Remito ya registrado/i)).toBeVisible();
+    await page.getByRole('button', { name: /Firma Distribuidor \/ Intermediario/i }).click();
+    await page.getByRole('button', { name: /Confirmar \/ Guardar Remito/i }).click();
+    await expect(page.getByText('¿Actualizar remito registrado?')).toBeVisible();
+    await page.getByRole('button', { name: 'Sí, actualizar' }).click();
     await expect(page.getByText('¡Control Registrado!')).toBeVisible();
-    expect(mock.getState().calls.remitoControlPut).toBe(1);
-
-    // Esperar retorno a lista de remitos
+    expect(mock.getState().calls.remitoControlPut).toBe(2);
     await expect(page.getByText('¡Control Registrado!')).toBeHidden({ timeout: 5000 });
-    await expect(page.getByText('R-0050-008001').first()).toBeVisible({ timeout: 5000 });
 
     // Enviar sugerencia de mejora desde el Drawer
     await page.getByTitle('Abrir menú').click();

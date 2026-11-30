@@ -134,20 +134,53 @@ export async function installMockApi(page, initialEmail = 'chofer.perez@donyeyo.
             firmado_cliente: true,
             firmado_intermediario: false,
             no_firmado: false,
-            observaciones: 'Recibido parcial'
+            observaciones: 'Recibido parcial',
+            foto_url: '/uploads/prev.jpg',
+            firma_digital_base64:
+              'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+            firma_receptor_dni: '30111222',
+            firma_receptor_aclaracion: 'Carlos'
           }
         ],
         ejemplares_registrados: 1,
-        ejemplares_esperados: 2,
-        pendiente_ejemplares: true,
+        ejemplares_esperados: 1,
+        pendiente_ejemplares: false,
+        ya_registrado: true,
         es_viaje_actual: false,
         estado_firma: 'FIRMADO_CLIENTE',
         tiene_firma_cliente: true,
-        tiene_firma_intermediario: false
+        tiene_firma_intermediario: false,
+        foto_url: '/uploads/prev.jpg',
+        firma_digital_base64:
+          'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        firma_receptor_dni: '30111222',
+        firma_receptor_aclaracion: 'Carlos'
       }
     ],
+    remitoOtroChofer: {
+      id: 990001,
+      finne_transaccionID: 990001,
+      finne_Fecha: '2026-11-30',
+      finne_CodigoCliente: 777,
+      finne_Cliente: 'CLIENTE OTRO RECORRIDO S.A.',
+      finne_domicilio: 'AV. SAN MARTIN 1200',
+      finne_Comprobante: 'R-0099-000123',
+      nro_hoja_ruta: '99999',
+      hoja_ruta_transaccion_id: 9999999,
+      id_etapa: '9999999-777',
+      ejemplar: 'ORIGINAL',
+      ejemplares: [],
+      ejemplares_registrados: 0,
+      ejemplares_esperados: 1,
+      pendiente_ejemplares: true,
+      ya_registrado: false,
+      es_viaje_actual: false,
+      estado_firma: 'PENDIENTE',
+      tiene_firma_cliente: false,
+      tiene_firma_intermediario: false
+    },
     sugerencias: [],
-    calls: { entregasPut: 0, sugerenciasPost: 0, remitoControlPut: 0 }
+    calls: { entregasPut: 0, devolucionesPost: 0, sugerenciasPost: 0, remitoControlPut: 0, uploadFotoPost: 0 }
   };
 
   await page.route('**/api/**', async (route) => {
@@ -277,10 +310,18 @@ export async function installMockApi(page, initialEmail = 'chofer.perez@donyeyo.
 
     if (pathname === '/api/hojas-ruta/2140486/devoluciones' && method === 'POST') {
       const body = req.postDataJSON();
+      state.calls.devolucionesPost += 1;
       return json(200, {
         ok: true,
         rows: state.devoluciones,
-        resumen: { cabecerasCreadas: (body.clientes || []).length, itemsInsertados: 1, itemsActualizados: 0 }
+        resumen: { cabecerasCreadas: (body.clientes || []).length, itemsInsertados: 1, itemsActualizados: 0 },
+        notificaciones_email: {
+          habilitado: true,
+          modo_prueba: true,
+          enviados: 1,
+          omitidos_sin_email: 0,
+          errores: []
+        }
       });
     }
 
@@ -303,12 +344,38 @@ export async function installMockApi(page, initialEmail = 'chofer.perez@donyeyo.
       return json(200, { ok: true, items: state.cajones });
     }
 
+    if (pathname === '/api/remitos/buscar' && method === 'GET') {
+      const q = String(url.searchParams.get('q') || url.searchParams.get('transaccion_id') || url.searchParams.get('comprobante') || '').trim().toLowerCase();
+      const all = [...state.remitos, state.remitoOtroChofer];
+      const found = all.find(
+        (r) => String(r.id) === q || String(r.finne_Comprobante || '').toLowerCase() === q
+      );
+      if (!found) {
+        return json(404, { ok: false, error: 'No encontrado' });
+      }
+      return json(200, { ok: true, remito: found });
+    }
+
+    if (pathname === '/api/remitos/upload-foto' && method === 'POST') {
+      state.calls.uploadFotoPost += 1;
+      return json(200, {
+        ok: true,
+        foto: {
+          fileName: 'mock.jpg',
+          url: '/uploads/mock.jpg',
+          sharepointUrl: null,
+          effectiveUrl: '/uploads/mock.jpg',
+          sizeKb: 1
+        }
+      });
+    }
+
     if (pathname === '/api/remitos/mis-remitos') {
       return json(200, {
         ok: true,
         total: state.remitos.length,
         lugar: LUGAR_CAPILLA,
-        ejemplares_esperados_default: 2,
+        ejemplares_esperados_default: 1,
         hojas_ruta_disponibles: ['25952', '25810'],
         remitos: state.remitos
       });
@@ -317,7 +384,21 @@ export async function installMockApi(page, initialEmail = 'chofer.perez@donyeyo.
     if (pathname.startsWith('/api/remitos/') && pathname.endsWith('/control') && method === 'PUT') {
       state.calls.remitoControlPut += 1;
       const body = req.postDataJSON();
-      return json(200, { ok: true, remito: { id: 8001, ...body } });
+      const targetId = Number(pathname.split('/')[3]);
+      const all = [...state.remitos, state.remitoOtroChofer];
+      const target = all.find((r) => Number(r.id) === targetId);
+      if (target) {
+        target.estado_firma = body.estado_firma || target.estado_firma;
+        target.tiene_firma_cliente = Boolean(body.firmado_cliente);
+        target.tiene_firma_intermediario = Boolean(body.firmado_intermediario);
+        target.ya_registrado = true;
+        target.pendiente_ejemplares = false;
+        target.foto_url = body.foto_url || target.foto_url || '/uploads/mock.jpg';
+        target.firma_digital_base64 = body.firma_digital_base64 || target.firma_digital_base64;
+        target.firma_receptor_dni = body.firma_receptor_dni || target.firma_receptor_dni;
+        target.firma_receptor_aclaracion = body.firma_receptor_aclaracion || target.firma_receptor_aclaracion;
+      }
+      return json(200, { ok: true, remito: { id: targetId, ...body } });
     }
 
     // Endpoints Gestor de Escritorio (/api/admin/*)
