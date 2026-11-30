@@ -7,7 +7,7 @@
 
 ----------------------
 
-al agregar cliente en las devoluciones que solo muestre una lista de los clientes de ese intermediario
+al agregar cliente en las devoluciones que solo muestre una lista de los clientes habituales para ese lugar de entrega, es decir, no quiero que el chofer tenga acceso a la lista completa de clientes de la empresa, quiero acotar ese listado para que se le muestre lo que involugra a él, en esa hoja de ruta y en ese destino
 
 devolución libre, algunos clientes deben soportar en lugar de cargar prod, adjuntar foto del remito
 

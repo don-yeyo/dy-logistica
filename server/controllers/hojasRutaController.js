@@ -288,8 +288,8 @@ async function queryEntregasConsolidadasByLugar(transaccionId, lugar) {
       Entregado: hasAel
         ? Number(r.ael_entregado)
         : allIrConfirmed
-        ? Number(r.ir_entregado || 0)
-        : null,
+          ? Number(r.ir_entregado || 0)
+          : null,
       cantidad_lineas: Number(r.cantidad_lineas || 0),
       codigo_motivo_dif: r.codigo_motivo_dif || null
     };

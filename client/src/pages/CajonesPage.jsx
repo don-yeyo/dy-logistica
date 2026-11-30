@@ -248,387 +248,387 @@ export default function CajonesPage({ hojaRuta, selectedLugar, onChangeLugar }) 
   const filteredCatalog = useMemo(() => {
     const q = clientSearch.trim().toLowerCase();
     return clientesCatalogo.filter((c) => {
-      if (existingClientIds.has(Number(c.id_cliente))) return false;
-      if (!q) return true;
-      return (
-        String(c.nombre || '').toLowerCase().includes(q) ||
-        String(c.id_cliente || '').includes(q) ||
-        String(c.codigo || '').toLowerCase().includes(q)
+        if (existingClientIds.has(Number(c.id_cliente))) return false;
+        if (!q) return true;
+        return (
+          String(c.nombre || '').toLowerCase().includes(q) ||
+          String(c.id_cliente || '').includes(q) ||
+          String(c.codigo || '').toLowerCase().includes(q)
       );
-    });
-  }, [clientesCatalogo, existingClientIds, clientSearch]);
+  });
+}, [clientesCatalogo, existingClientIds, clientSearch]);
 
-  return (
-    <div className="module-page page-transition">
-      <HojaRutaHeader
-        hojaRuta={headerInfo}
-        selectedLugar={selectedLugar}
-        onChangeLugar={onChangeLugar}
-      />
+return (
+  <div className="module-page page-transition">
+    <HojaRutaHeader
+      hojaRuta={headerInfo}
+      selectedLugar={selectedLugar}
+      onChangeLugar={onChangeLugar}
+    />
 
-      {!loading && items.length > 1 && (
-        <div className="cajones-pallets-summary">
-          <div className="cp-summary-header">
-            <Boxes size={15} />
-            <span>Resumen del lugar · {items.length} clientes</span>
+    {!loading && items.length > 1 && (
+      <div className="cajones-pallets-summary">
+        <div className="cp-summary-header">
+          <Boxes size={15} />
+          <span>Resumen del lugar · {items.length} clientes</span>
+        </div>
+
+        <div className="cp-summary-block">
+          <div className="cp-summary-label">
+            <span className="cp-dot cajon" />
+            Cajones
           </div>
-
-          <div className="cp-summary-block">
-            <div className="cp-summary-label">
-              <span className="cp-dot cajon" />
-              Cajones
+          <div className="cajones-summary-grid">
+            <div className="cajon-sum-card">
+              <span>Entregados</span>
+              <strong>{totals.cajEnt}</strong>
             </div>
-            <div className="cajones-summary-grid">
-              <div className="cajon-sum-card">
-                <span>Entregados</span>
-                <strong>{totals.cajEnt}</strong>
-              </div>
-              <div className="cajon-sum-card">
-                <span>Devueltos</span>
-                <strong>{totals.cajDev}</strong>
-              </div>
-              <div className={`cajon-sum-card accent ${totals.cajDif === 0 ? 'zero' : totals.cajDif > 0 ? 'pos' : 'neg'}`}>
-                <span>Diferencia</span>
-                <strong>{totals.cajDif > 0 ? `+${totals.cajDif}` : totals.cajDif}</strong>
-              </div>
+            <div className="cajon-sum-card">
+              <span>Devueltos</span>
+              <strong>{totals.cajDev}</strong>
             </div>
-          </div>
-
-          <div className="cp-summary-block">
-            <div className="cp-summary-label">
-              <span className="cp-dot pallet" />
-              Pallets
-            </div>
-            <div className="cajones-summary-grid">
-              <div className="cajon-sum-card">
-                <span>Entregados</span>
-                <strong>{totals.palEnt}</strong>
-              </div>
-              <div className="cajon-sum-card">
-                <span>Devueltos</span>
-                <strong>{totals.palDev}</strong>
-              </div>
-              <div className={`cajon-sum-card pallet-accent ${totals.palDif === 0 ? 'zero' : totals.palDif > 0 ? 'pos' : 'neg'}`}>
-                <span>Diferencia</span>
-                <strong>{totals.palDif > 0 ? `+${totals.palDif}` : totals.palDif}</strong>
-              </div>
+            <div className={`cajon-sum-card accent ${totals.cajDif === 0 ? 'zero' : totals.cajDif > 0 ? 'pos' : 'neg'}`}>
+              <span>Diferencia</span>
+              <strong>{totals.cajDif > 0 ? `+${totals.cajDif}` : totals.cajDif}</strong>
             </div>
           </div>
         </div>
-      )}
 
-      {loading ? (
-        <div className="hr-empty-state">
-          <RefreshCw size={30} className="spin" style={{ color: 'var(--dy-blue)' }} />
-          <p>Cargando cajones y pallets...</p>
-        </div>
-      ) : items.length === 0 ? (
-        <div className="hr-empty-state">
-          <Inbox size={42} style={{ color: 'var(--text-muted)' }} />
-          <h3>Sin clientes cargados en este lugar</h3>
-          <p>Agregá un cliente en {selectedLugar} para registrar cajones y pallets.</p>
-          <button
-            type="button"
-            className="dev-add-client-cta"
-            onClick={() => setShowAddModal(true)}
-          >
-            <UserPlus size={16} />
-            <span>Agregar cliente en este lugar para registrar pallets y cajones</span>
-          </button>
-        </div>
-      ) : (
-        <div className="cajones-list">
-          {items.map((it) => {
-            const cEnt = parseInt(it.cajones_entregados || '0', 10) || 0;
-            const cDev = parseInt(it.cajones_devueltos || '0', 10) || 0;
-            const cDiff = cEnt - cDev;
-            const pEnt = parseInt(it.pallets_entregados || '0', 10) || 0;
-            const pDev = parseInt(it.pallets_devueltos || '0', 10) || 0;
-            const pDiff = pEnt - pDev;
-
-            return (
-              <div key={it.localKey} className="cajon-card">
-                <div className="cajon-card-header">
-                  <div>
-                    <div className="cajon-client-name">{it.Cliente}</div>
-                    <div className="cajon-lugar-sub">
-                      <MapPin size={12} />
-                      <span>{it.Lugar_de_Entrega}</span>
-                    </div>
-                  </div>
-                  <div className="cajon-badges-col">
-                    <span className={`cajon-diff-badge ${cDiff === 0 ? 'zero' : cDiff > 0 ? 'pos' : 'neg'}`}>
-                      Caj: {cDiff > 0 ? `+${cDiff}` : cDiff}
-                    </span>
-                    <span className={`cajon-diff-badge ${pDiff === 0 ? 'zero' : pDiff > 0 ? 'pos' : 'neg'}`}>
-                      Pal: {pDiff > 0 ? `+${pDiff}` : pDiff}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="cajon-inputs-row">
-                  <div className="cajon-input-box">
-                    <label>CAJONES ENTREGADOS</label>
-                    <div className="entregado-stepper cajon-qty-stepper">
-                      <button
-                        type="button"
-                        className="entregado-step-btn"
-                        aria-label={`Disminuir cajones entregados de ${it.Cliente}`}
-                        disabled={cEnt <= 0 && it.cajones_entregados !== ''}
-                        onClick={() => handleStep(it.localKey, 'cajones_entregados', it.cajones_entregados, -1)}
-                      >
-                        <Minus size={14} />
-                      </button>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        pattern="[0-9]*"
-                        className="entregado-input"
-                        value={it.cajones_entregados}
-                        onFocus={handleFocusSelectAll}
-                        onKeyDown={(e) => {
-                          if (['-', '+', '.', ',', 'e', 'E'].includes(e.key)) e.preventDefault();
-                        }}
-                        onChange={(e) => handleFieldChange(it.localKey, 'cajones_entregados', e.target.value)}
-                      />
-                      <button
-                        type="button"
-                        className="entregado-step-btn"
-                        aria-label={`Incrementar cajones entregados de ${it.Cliente}`}
-                        onClick={() => handleStep(it.localKey, 'cajones_entregados', it.cajones_entregados, 1)}
-                      >
-                        <Plus size={14} />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="cajon-input-box">
-                    <label>CAJONES DEVUELTOS</label>
-                    <div className="entregado-stepper cajon-qty-stepper">
-                      <button
-                        type="button"
-                        className="entregado-step-btn"
-                        aria-label={`Disminuir cajones devueltos de ${it.Cliente}`}
-                        disabled={cDev <= 0 && it.cajones_devueltos !== ''}
-                        onClick={() => handleStep(it.localKey, 'cajones_devueltos', it.cajones_devueltos, -1)}
-                      >
-                        <Minus size={14} />
-                      </button>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        pattern="[0-9]*"
-                        className="entregado-input"
-                        value={it.cajones_devueltos}
-                        onFocus={handleFocusSelectAll}
-                        onKeyDown={(e) => {
-                          if (['-', '+', '.', ',', 'e', 'E'].includes(e.key)) e.preventDefault();
-                        }}
-                        onChange={(e) => handleFieldChange(it.localKey, 'cajones_devueltos', e.target.value)}
-                      />
-                      <button
-                        type="button"
-                        className="entregado-step-btn"
-                        aria-label={`Incrementar cajones devueltos de ${it.Cliente}`}
-                        onClick={() => handleStep(it.localKey, 'cajones_devueltos', it.cajones_devueltos, 1)}
-                      >
-                        <Plus size={14} />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="cajon-inputs-row">
-                  <div className="cajon-input-box pallet-input-box">
-                    <label>PALLETS ENTREGADOS</label>
-                    <div className="entregado-stepper cajon-qty-stepper">
-                      <button
-                        type="button"
-                        className="entregado-step-btn"
-                        aria-label={`Disminuir pallets entregados de ${it.Cliente}`}
-                        disabled={pEnt <= 0 && it.pallets_entregados !== ''}
-                        onClick={() => handleStep(it.localKey, 'pallets_entregados', it.pallets_entregados, -1)}
-                      >
-                        <Minus size={14} />
-                      </button>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        pattern="[0-9]*"
-                        className="entregado-input"
-                        value={it.pallets_entregados}
-                        onFocus={handleFocusSelectAll}
-                        onKeyDown={(e) => {
-                          if (['-', '+', '.', ',', 'e', 'E'].includes(e.key)) e.preventDefault();
-                        }}
-                        onChange={(e) => handleFieldChange(it.localKey, 'pallets_entregados', e.target.value)}
-                      />
-                      <button
-                        type="button"
-                        className="entregado-step-btn"
-                        aria-label={`Incrementar pallets entregados de ${it.Cliente}`}
-                        onClick={() => handleStep(it.localKey, 'pallets_entregados', it.pallets_entregados, 1)}
-                      >
-                        <Plus size={14} />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="cajon-input-box pallet-input-box">
-                    <label>PALLETS DEVUELTOS</label>
-                    <div className="entregado-stepper cajon-qty-stepper">
-                      <button
-                        type="button"
-                        className="entregado-step-btn"
-                        aria-label={`Disminuir pallets devueltos de ${it.Cliente}`}
-                        disabled={pDev <= 0 && it.pallets_devueltos !== ''}
-                        onClick={() => handleStep(it.localKey, 'pallets_devueltos', it.pallets_devueltos, -1)}
-                      >
-                        <Minus size={14} />
-                      </button>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        pattern="[0-9]*"
-                        className="entregado-input"
-                        value={it.pallets_devueltos}
-                        onFocus={handleFocusSelectAll}
-                        onKeyDown={(e) => {
-                          if (['-', '+', '.', ',', 'e', 'E'].includes(e.key)) e.preventDefault();
-                        }}
-                        onChange={(e) => handleFieldChange(it.localKey, 'pallets_devueltos', e.target.value)}
-                      />
-                      <button
-                        type="button"
-                        className="entregado-step-btn"
-                        aria-label={`Incrementar pallets devueltos de ${it.Cliente}`}
-                        onClick={() => handleStep(it.localKey, 'pallets_devueltos', it.pallets_devueltos, 1)}
-                      >
-                        <Plus size={14} />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <input
-                  type="text"
-                  className="cajon-obs-input"
-                  placeholder="Observaciones o diferencias detectadas..."
-                  value={it.observaciones}
-                  onChange={(e) => handleFieldChange(it.localKey, 'observaciones', e.target.value)}
-                />
-              </div>
-            );
-          })}
-
-          <button
-            type="button"
-            className="dev-add-client-cta"
-            onClick={() => setShowAddModal(true)}
-          >
-            <UserPlus size={16} />
-            <span>Agregar cliente en este lugar para registrar pallets y cajones</span>
-          </button>
-        </div>
-      )}
-
-      {showAddModal && (
-        <div className="modal-overlay" onClick={() => setShowAddModal(false)}>
-          <div
-            className="modal-card glass"
-            style={{ maxHeight: '82vh', alignItems: 'stretch', textAlign: 'left', padding: '18px' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="modal-header-row">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Boxes size={20} style={{ color: 'var(--dy-blue)' }} />
-                <h3 style={{ margin: 0, fontSize: '1rem', color: 'var(--text)' }}>
-                  Agregar Cliente
-                </h3>
-              </div>
-              <button
-                type="button"
-                className="mode-toggle"
-                style={{ width: 32, height: 32 }}
-                onClick={() => setShowAddModal(false)}
-              >
-                <X size={16} />
-              </button>
+        <div className="cp-summary-block">
+          <div className="cp-summary-label">
+            <span className="cp-dot pallet" />
+            Pallets
+          </div>
+          <div className="cajones-summary-grid">
+            <div className="cajon-sum-card">
+              <span>Entregados</span>
+              <strong>{totals.palEnt}</strong>
             </div>
+            <div className="cajon-sum-card">
+              <span>Devueltos</span>
+              <strong>{totals.palDev}</strong>
+            </div>
+            <div className={`cajon-sum-card pallet-accent ${totals.palDif === 0 ? 'zero' : totals.palDif > 0 ? 'pos' : 'neg'}`}>
+              <span>Diferencia</span>
+              <strong>{totals.palDif > 0 ? `+${totals.palDif}` : totals.palDif}</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+    )}
 
-            <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-              Lugar: <strong>{selectedLugar}</strong>
-            </p>
+    {loading ? (
+      <div className="hr-empty-state">
+        <RefreshCw size={30} className="spin" style={{ color: 'var(--dy-blue)' }} />
+        <p>Cargando cajones y pallets...</p>
+      </div>
+    ) : items.length === 0 ? (
+      <div className="hr-empty-state">
+        <Inbox size={42} style={{ color: 'var(--text-muted)' }} />
+        <h3>Sin clientes cargados en este lugar</h3>
+        <p>Agregá un cliente en {selectedLugar} para registrar cajones y pallets.</p>
+        <button
+          type="button"
+          className="dev-add-client-cta"
+          onClick={() => setShowAddModal(true)}
+        >
+          <UserPlus size={16} />
+          <span>Agregar cliente en este lugar para registrar pallets y cajones</span>
+        </button>
+      </div>
+    ) : (
+      <div className="cajones-list">
+        {items.map((it) => {
+          const cEnt = parseInt(it.cajones_entregados || '0', 10) || 0;
+          const cDev = parseInt(it.cajones_devueltos || '0', 10) || 0;
+          const cDiff = cEnt - cDev;
+          const pEnt = parseInt(it.pallets_entregados || '0', 10) || 0;
+          const pDev = parseInt(it.pallets_devueltos || '0', 10) || 0;
+          const pDiff = pEnt - pDev;
 
-            {clientesCatalogo.length > 0 && (
-              <>
-                <div style={{ position: 'relative' }}>
-                  <Search
-                    size={15}
-                    style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }}
-                  />
-                  <input
-                    type="text"
-                    className="login-input"
-                    style={{ paddingLeft: 32 }}
-                    placeholder="Buscar cliente por nombre o código..."
-                    value={clientSearch}
-                    onChange={(e) => setClientSearch(e.target.value)}
-                  />
+          return (
+            <div key={it.localKey} className="cajon-card">
+              <div className="cajon-card-header">
+                <div>
+                  <div className="cajon-client-name">{it.Cliente}</div>
+                  <div className="cajon-lugar-sub">
+                    <MapPin size={12} />
+                    <span>{it.Lugar_de_Entrega}</span>
+                  </div>
+                </div>
+                <div className="cajon-badges-col">
+                  <span className={`cajon-diff-badge ${cDiff === 0 ? 'zero' : cDiff > 0 ? 'pos' : 'neg'}`}>
+                    Caj: {cDiff > 0 ? `+${cDiff}` : cDiff}
+                  </span>
+                  <span className={`cajon-diff-badge ${pDiff === 0 ? 'zero' : pDiff > 0 ? 'pos' : 'neg'}`}>
+                    Pal: {pDiff > 0 ? `+${pDiff}` : pDiff}
+                  </span>
+                </div>
+              </div>
+
+              <div className="cajon-inputs-row">
+                <div className="cajon-input-box">
+                  <label>CAJONES ENTREGADOS</label>
+                  <div className="entregado-stepper cajon-qty-stepper">
+                    <button
+                      type="button"
+                      className="entregado-step-btn"
+                      aria-label={`Disminuir cajones entregados de ${it.Cliente}`}
+                      disabled={cEnt <= 0 && it.cajones_entregados !== ''}
+                      onClick={() => handleStep(it.localKey, 'cajones_entregados', it.cajones_entregados, -1)}
+                    >
+                      <Minus size={14} />
+                    </button>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      className="entregado-input"
+                      value={it.cajones_entregados}
+                      onFocus={handleFocusSelectAll}
+                      onKeyDown={(e) => {
+                        if (['-', '+', '.', ',', 'e', 'E'].includes(e.key)) e.preventDefault();
+                      }}
+                      onChange={(e) => handleFieldChange(it.localKey, 'cajones_entregados', e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="entregado-step-btn"
+                      aria-label={`Incrementar cajones entregados de ${it.Cliente}`}
+                      onClick={() => handleStep(it.localKey, 'cajones_entregados', it.cajones_entregados, 1)}
+                    >
+                      <Plus size={14} />
+                    </button>
+                  </div>
                 </div>
 
-                <div className="dev-client-picker-list">
-                  {filteredCatalog.length === 0 ? (
-                    <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', textAlign: 'center', padding: '12px' }}>
-                      Sin otros clientes habituales disponibles para este lugar. Podés cargarlo manualmente abajo.
-                    </p>
-                  ) : (
-                    filteredCatalog.slice(0, 60).map((cli) => (
-                      <button
-                        key={cli.id_cliente}
-                        type="button"
-                        className="dev-client-picker-item"
-                        onClick={() => appendClientItem({ id_cliente: cli.id_cliente, Cliente: cli.nombre })}
-                      >
-                        <strong>{cli.nombre}</strong>
-                        <span>Cód. #{cli.id_cliente}</span>
-                      </button>
-                    ))
-                  )}
+                <div className="cajon-input-box">
+                  <label>CAJONES DEVUELTOS</label>
+                  <div className="entregado-stepper cajon-qty-stepper">
+                    <button
+                      type="button"
+                      className="entregado-step-btn"
+                      aria-label={`Disminuir cajones devueltos de ${it.Cliente}`}
+                      disabled={cDev <= 0 && it.cajones_devueltos !== ''}
+                      onClick={() => handleStep(it.localKey, 'cajones_devueltos', it.cajones_devueltos, -1)}
+                    >
+                      <Minus size={14} />
+                    </button>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      className="entregado-input"
+                      value={it.cajones_devueltos}
+                      onFocus={handleFocusSelectAll}
+                      onKeyDown={(e) => {
+                        if (['-', '+', '.', ',', 'e', 'E'].includes(e.key)) e.preventDefault();
+                      }}
+                      onChange={(e) => handleFieldChange(it.localKey, 'cajones_devueltos', e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="entregado-step-btn"
+                      aria-label={`Incrementar cajones devueltos de ${it.Cliente}`}
+                      onClick={() => handleStep(it.localKey, 'cajones_devueltos', it.cajones_devueltos, 1)}
+                    >
+                      <Plus size={14} />
+                    </button>
+                  </div>
                 </div>
-              </>
-            )}
+              </div>
 
-            <div style={{ borderTop: '1px solid var(--border)', paddingTop: 10, display: 'flex', gap: 8 }}>
+              <div className="cajon-inputs-row">
+                <div className="cajon-input-box pallet-input-box">
+                  <label>PALLETS ENTREGADOS</label>
+                  <div className="entregado-stepper cajon-qty-stepper">
+                    <button
+                      type="button"
+                      className="entregado-step-btn"
+                      aria-label={`Disminuir pallets entregados de ${it.Cliente}`}
+                      disabled={pEnt <= 0 && it.pallets_entregados !== ''}
+                      onClick={() => handleStep(it.localKey, 'pallets_entregados', it.pallets_entregados, -1)}
+                    >
+                      <Minus size={14} />
+                    </button>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      className="entregado-input"
+                      value={it.pallets_entregados}
+                      onFocus={handleFocusSelectAll}
+                      onKeyDown={(e) => {
+                        if (['-', '+', '.', ',', 'e', 'E'].includes(e.key)) e.preventDefault();
+                      }}
+                      onChange={(e) => handleFieldChange(it.localKey, 'pallets_entregados', e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="entregado-step-btn"
+                      aria-label={`Incrementar pallets entregados de ${it.Cliente}`}
+                      onClick={() => handleStep(it.localKey, 'pallets_entregados', it.pallets_entregados, 1)}
+                    >
+                      <Plus size={14} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="cajon-input-box pallet-input-box">
+                  <label>PALLETS DEVUELTOS</label>
+                  <div className="entregado-stepper cajon-qty-stepper">
+                    <button
+                      type="button"
+                      className="entregado-step-btn"
+                      aria-label={`Disminuir pallets devueltos de ${it.Cliente}`}
+                      disabled={pDev <= 0 && it.pallets_devueltos !== ''}
+                      onClick={() => handleStep(it.localKey, 'pallets_devueltos', it.pallets_devueltos, -1)}
+                    >
+                      <Minus size={14} />
+                    </button>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      className="entregado-input"
+                      value={it.pallets_devueltos}
+                      onFocus={handleFocusSelectAll}
+                      onKeyDown={(e) => {
+                        if (['-', '+', '.', ',', 'e', 'E'].includes(e.key)) e.preventDefault();
+                      }}
+                      onChange={(e) => handleFieldChange(it.localKey, 'pallets_devueltos', e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="entregado-step-btn"
+                      aria-label={`Incrementar pallets devueltos de ${it.Cliente}`}
+                      onClick={() => handleStep(it.localKey, 'pallets_devueltos', it.pallets_devueltos, 1)}
+                    >
+                      <Plus size={14} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
               <input
                 type="text"
-                className="login-input"
-                style={{ paddingLeft: 12, flex: 1 }}
-                placeholder="O ingresá nombre manualmente..."
-                value={manualCliente}
-                onChange={(e) => setManualCliente(e.target.value)}
+                className="cajon-obs-input"
+                placeholder="Observaciones o diferencias detectadas..."
+                value={it.observaciones}
+                onChange={(e) => handleFieldChange(it.localKey, 'observaciones', e.target.value)}
               />
-              <button
-                type="button"
-                className="btn-login-primary"
-                style={{ width: 'auto', padding: '0 14px', height: 42 }}
-                onClick={() => appendClientItem({ id_cliente: null, Cliente: manualCliente })}
-              >
-                Agregar
-              </button>
             </div>
+          );
+        })}
+
+        <button
+          type="button"
+          className="dev-add-client-cta"
+          onClick={() => setShowAddModal(true)}
+        >
+          <UserPlus size={16} />
+          <span>Agregar cliente en este lugar para registrar pallets y cajones</span>
+        </button>
+      </div>
+    )}
+
+    {showAddModal && (
+      <div className="modal-overlay" onClick={() => setShowAddModal(false)}>
+        <div
+          className="modal-card glass"
+          style={{ maxHeight: '82vh', alignItems: 'stretch', textAlign: 'left', padding: '18px' }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="modal-header-row">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Boxes size={20} style={{ color: 'var(--dy-blue)' }} />
+              <h3 style={{ margin: 0, fontSize: '1rem', color: 'var(--text)' }}>
+                Agregar Cliente
+              </h3>
+            </div>
+            <button
+              type="button"
+              className="mode-toggle"
+              style={{ width: 32, height: 32 }}
+              onClick={() => setShowAddModal(false)}
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+            Lugar: <strong>{selectedLugar}</strong>
+          </p>
+
+          {clientesCatalogo.length > 0 && (
+            <>
+              <div style={{ position: 'relative' }}>
+                <Search
+                  size={15}
+                  style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }}
+                />
+                <input
+                  type="text"
+                  className="login-input"
+                  style={{ paddingLeft: 32 }}
+                  placeholder="Buscar cliente por nombre o código..."
+                  value={clientSearch}
+                  onChange={(e) => setClientSearch(e.target.value)}
+                />
+              </div>
+
+              <div className="dev-client-picker-list">
+                {filteredCatalog.length === 0 ? (
+                  <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', textAlign: 'center', padding: '12px' }}>
+                    Sin otros clientes habituales disponibles para este lugar. Podés cargarlo manualmente abajo.
+                  </p>
+                ) : (
+                  filteredCatalog.slice(0, 60).map((cli) => (
+                    <button
+                      key={cli.id_cliente}
+                      type="button"
+                      className="dev-client-picker-item"
+                      onClick={() => appendClientItem({ id_cliente: cli.id_cliente, Cliente: cli.nombre })}
+                    >
+                      <strong>{cli.nombre}</strong>
+                      <span>Cód. #{cli.id_cliente}</span>
+                    </button>
+                  ))
+                )}
+              </div>
+            </>
+          )}
+
+          <div style={{ borderTop: '1px solid var(--border)', paddingTop: 10, display: 'flex', gap: 8 }}>
+            <input
+              type="text"
+              className="login-input"
+              style={{ paddingLeft: 12, flex: 1 }}
+              placeholder="O ingresá nombre manualmente..."
+              value={manualCliente}
+              onChange={(e) => setManualCliente(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn-login-primary"
+              style={{ width: 'auto', padding: '0 14px', height: 42 }}
+              onClick={() => appendClientItem({ id_cliente: null, Cliente: manualCliente })}
+            >
+              Agregar
+            </button>
           </div>
         </div>
-      )}
+      </div>
+    )}
 
-      <AlertModal
-        isOpen={Boolean(errorMsg)}
-        onClose={() => setErrorMsg(null)}
-        type="error"
-        title="Validación de Cajones y Pallets"
-        message={errorMsg}
-        confirmText="Corregir"
-      />
-    </div>
-  );
+    <AlertModal
+      isOpen={Boolean(errorMsg)}
+      onClose={() => setErrorMsg(null)}
+      type="error"
+      title="Validación de Cajones y Pallets"
+      message={errorMsg}
+      confirmText="Corregir"
+    />
+  </div>
+);
 }
