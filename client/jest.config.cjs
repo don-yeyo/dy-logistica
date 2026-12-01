@@ -14,7 +14,8 @@ module.exports = {
   },
   collectCoverageFrom: [
     'src/services/draftStorage.js',
-    'src/services/draftSaver.js'
+    'src/services/draftSaver.js',
+    'src/services/offlineSync.js'
   ],
   coverageDirectory: 'coverage',
   coverageReporters: ['text', 'text-summary', 'lcov'],

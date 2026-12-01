@@ -139,8 +139,12 @@ export async function installMockApi(page, initialEmail = 'chofer.perez@donyeyo.
             foto_sharepoint_url: 'https://donyeyosa416.sharepoint.com/:i:/r/sites/Administracin/Documentos%20compartidos/Logistica/prev.jpg',
             foto_nombre_archivo: 'prev.jpg',
             foto_preview_url: '/api/remitos/evidencias/1/foto?exp=9999999999&sig=mock',
-            firma_digital_base64:
-              'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+            firma_url: '/uploads/prev_firma.png',
+            firma_sharepoint_url: 'https://donyeyosa416.sharepoint.com/:i:/r/sites/Administracin/Documentos%20compartidos/Logistica/prev_firma.png',
+            firma_nombre_archivo: 'prev_firma.png',
+            firma_preview_url: '/api/remitos/evidencias/1/firma?exp=9999999999&sig=mock',
+            tiene_firma_digital: true,
+            firma_digital_base64: null,
             firma_receptor_dni: '30111222',
             firma_receptor_aclaracion: 'Carlos'
           }
@@ -157,8 +161,12 @@ export async function installMockApi(page, initialEmail = 'chofer.perez@donyeyo.
         foto_sharepoint_url: 'https://donyeyosa416.sharepoint.com/:i:/r/sites/Administracin/Documentos%20compartidos/Logistica/prev.jpg',
         foto_nombre_archivo: 'prev.jpg',
         foto_preview_url: '/api/remitos/evidencias/1/foto?exp=9999999999&sig=mock',
-        firma_digital_base64:
-          'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        firma_url: '/uploads/prev_firma.png',
+        firma_sharepoint_url: 'https://donyeyosa416.sharepoint.com/:i:/r/sites/Administracin/Documentos%20compartidos/Logistica/prev_firma.png',
+        firma_nombre_archivo: 'prev_firma.png',
+        firma_preview_url: '/api/remitos/evidencias/1/firma?exp=9999999999&sig=mock',
+        tiene_firma_digital: true,
+        firma_digital_base64: null,
         firma_receptor_dni: '30111222',
         firma_receptor_aclaracion: 'Carlos'
       }
@@ -371,7 +379,7 @@ export async function installMockApi(page, initialEmail = 'chofer.perez@donyeyo.
       return json(200, { ok: true, remito: found });
     }
 
-    if (/^\/api\/remitos\/evidencias\/\d+\/foto$/.test(pathname) && method === 'GET') {
+    if (/^\/api\/remitos\/evidencias\/\d+\/(foto|firma)$/.test(pathname) && method === 'GET') {
       const pngBuffer = Buffer.from(
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
         'base64'
@@ -385,13 +393,18 @@ export async function installMockApi(page, initialEmail = 'chofer.perez@donyeyo.
 
     if (pathname === '/api/remitos/upload-foto' && method === 'POST') {
       state.calls.uploadFotoPost += 1;
+      const rawBody = req.postDataBuffer()?.toString('utf8') || '';
+      const isFirma = rawBody.includes('name="tipo"') && rawBody.includes('firma');
+      const fileName = isFirma ? 'FIRMA_CHOFER_mock.png' : 'mock.jpg';
       return json(200, {
         ok: true,
         foto: {
-          fileName: 'mock.jpg',
-          url: '/uploads/mock.jpg',
-          sharepointUrl: null,
-          effectiveUrl: '/uploads/mock.jpg',
+          tipo: isFirma ? 'firma' : 'foto',
+          fileName,
+          url: `/uploads/${fileName}`,
+          sharepointUrl: `https://donyeyosa416.sharepoint.com/:i:/r/sites/Administracin/Documentos%20compartidos/Logistica/${fileName}`,
+          effectiveUrl: `/uploads/${fileName}`,
+          sharepointUploaded: true,
           sizeKb: 1
         }
       });
@@ -425,14 +438,21 @@ export async function installMockApi(page, initialEmail = 'chofer.perez@donyeyo.
           target.evidencias = body.evidencias.map((ev, idx) => {
             const evId = ev.id || idx + 1;
             const hasFoto = Boolean(ev.foto_url || ev.foto_sharepoint_url || ev.foto_preview_base64);
+            const hasFirma = Boolean(
+              ev.firma_url || ev.firma_sharepoint_url || ev.firma_digital_base64 || ev.tiene_firma_digital
+            );
             return {
               ...ev,
               id: evId,
-              foto_preview_url: hasFoto ? `/api/remitos/evidencias/${evId}/foto?exp=9999999999&sig=mock` : null
+              foto_preview_url: hasFoto ? `/api/remitos/evidencias/${evId}/foto?exp=9999999999&sig=mock` : null,
+              firma_preview_url: hasFirma ? `/api/remitos/evidencias/${evId}/firma?exp=9999999999&sig=mock` : null,
+              tiene_firma_digital: hasFirma
             };
           });
           target.evidencias_count = target.evidencias.length;
           target.foto_preview_url = target.evidencias[0]?.foto_preview_url || null;
+          target.firma_preview_url = target.evidencias[0]?.firma_preview_url || null;
+          target.tiene_firma_digital = Boolean(target.evidencias[0]?.tiene_firma_digital);
         }
         target.foto_url = body.foto_url || target.foto_url || '/uploads/mock.jpg';
         target.firma_digital_base64 = body.firma_digital_base64 || target.firma_digital_base64;

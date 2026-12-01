@@ -714,5 +714,89 @@ describe('draftSaver', () => {
         foto_preview_base64: 'data:image/jpeg;base64,SGVsbG8='
       })
     );
+
+    // Subida paralela de foto + firma (capturedFirmaDataUrl -> tipo='firma' y firma_digital_base64=null en MySQL)
+    uploadFotoRemito.mockClear();
+    uploadFotoRemito
+      .mockResolvedValueOnce({
+        ok: true,
+        foto: { url: '/uploads/f904.jpg', fileName: 'f904.jpg', sharepointUrl: 'https://sp/f904.jpg' }
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        foto: { url: '/uploads/sig904.png', fileName: 'sig904.png', sharepointUrl: 'https://sp/sig904.png' }
+      });
+    submitControlRemito.mockResolvedValueOnce({ ok: true });
+
+    await saveDraftSection('remitos', {
+      email,
+      hojaRuta,
+      lugar,
+      draftSection: {
+        byRemitoId: {
+          904: {
+            remitoId: 904,
+            comprobante: 'R-904',
+            firmado_cliente: true,
+            evidencias: [
+              {
+                capturedPhotoDataUrl: 'data:image/jpeg;base64,SGVsbG8=',
+                capturedFirmaDataUrl: 'data:image/png;base64,SGVsbG8=',
+                firma_receptor_dni: '30111222',
+                firma_receptor_aclaracion: 'Juan'
+              }
+            ]
+          }
+        }
+      }
+    });
+    expect(uploadFotoRemito).toHaveBeenCalledTimes(2);
+    expect(submitControlRemito).toHaveBeenCalledWith(
+      904,
+      expect.objectContaining({
+        foto_sharepoint_url: 'https://sp/f904.jpg',
+        firma_url: '/uploads/sig904.png',
+        firma_sharepoint_url: 'https://sp/sig904.png',
+        firma_nombre_archivo: 'sig904.png',
+        firma_digital_base64: null
+      })
+    );
+
+    // En modo offline guarda pendingPhotoDataUrl y pendingFirmaDataUrl para subida diferida
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    const offlineRes = await saveDraftSection('remitos', {
+      email,
+      hojaRuta,
+      lugar,
+      draftSection: {
+        byRemitoId: {
+          905: {
+            remitoId: 905,
+            comprobante: 'R-905',
+            firmado_cliente: true,
+            evidencias: [
+              {
+                capturedPhotoDataUrl: 'data:image/jpeg;base64,SGVsbG8=',
+                capturedFirmaDataUrl: 'data:image/png;base64,SGVsbG8=',
+                firma_receptor_dni: '30111222'
+              }
+            ]
+          }
+        }
+      }
+    });
+    expect(offlineRes.offlineQueued).toBe(true);
+    expect(queuePendingControl).toHaveBeenCalledWith(
+      expect.objectContaining({
+        remito_id: 905,
+        evidencias: [
+          expect.objectContaining({
+            pendingPhotoDataUrl: 'data:image/jpeg;base64,SGVsbG8=',
+            pendingFirmaDataUrl: 'data:image/png;base64,SGVsbG8='
+          })
+        ]
+      })
+    );
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
   });
 });

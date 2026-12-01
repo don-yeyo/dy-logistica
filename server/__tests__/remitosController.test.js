@@ -21,7 +21,7 @@ const request = require('supertest');
 const { pool, withAuditConnection } = require('../config/db');
 const SharePointService = require('../services/sharepointService');
 const app = require('../app');
-const { uploadFoto, signFotoUrl } = require('../controllers/remitosController');
+const { uploadFoto, signFotoUrl, signFirmaUrl } = require('../controllers/remitosController');
 
 const CHOFER_USER = {
   id: 3,
@@ -791,8 +791,10 @@ describe('RemitosController - ramas extendidas', () => {
   });
 
   test('saveControl sanitiza foto_preview_base64, lee archivo local de respaldo y uploadFoto reporta sharepointWarning', async () => {
+    const prevStorePhotoDb = process.env.REMITO_STORE_PHOTO_PREVIEW_DB;
     const prevMaxBytes = process.env.REMITO_PHOTO_PREVIEW_MAX_BYTES;
     const prevSpEnabled = process.env.ENABLE_SHAREPOINT_UPLOAD;
+    process.env.REMITO_STORE_PHOTO_PREVIEW_DB = 'true';
     process.env.REMITO_PHOTO_PREVIEW_MAX_BYTES = '10000';
     process.env.ENABLE_SHAREPOINT_UPLOAD = 'true';
 
@@ -875,6 +877,8 @@ describe('RemitosController - ramas extendidas', () => {
       })
     );
 
+    if (prevStorePhotoDb === undefined) delete process.env.REMITO_STORE_PHOTO_PREVIEW_DB;
+    else process.env.REMITO_STORE_PHOTO_PREVIEW_DB = prevStorePhotoDb;
     if (prevMaxBytes === undefined) delete process.env.REMITO_PHOTO_PREVIEW_MAX_BYTES;
     else process.env.REMITO_PHOTO_PREVIEW_MAX_BYTES = prevMaxBytes;
     if (prevSpEnabled === undefined) delete process.env.ENABLE_SHAREPOINT_UPLOAD;
@@ -919,5 +923,185 @@ describe('RemitosController - ramas extendidas', () => {
       .get('/api/remitos/buscar?q=779')
       .set('x-user-email', CHOFER_USER.email);
     expect(errRes.status).toBe(500);
+  });
+
+  test('uploadFoto con tipo=firma, proxy /firma, almacenamiento liviano sin base64 en BD y syncOffline synced_remito_ids', async () => {
+    const prevStoreSig = process.env.REMITO_STORE_SIGNATURE_DB;
+    process.env.REMITO_STORE_SIGNATURE_DB = 'false';
+
+    // 1. uploadFoto con tipo='firma' usa prefijo FIRMA_CHOFER y retorna tipo='firma'
+    jest.spyOn(fs, 'renameSync').mockImplementation(() => {});
+    SharePointService.generateFileName.mockReturnValueOnce('FIRMA_CHOFER_2022_R-801_20261201.png');
+    SharePointService.uploadToSharePoint.mockResolvedValueOnce({
+      success: true,
+      isRemote: true,
+      url: 'https://donyeyo.sharepoint.com/sites/Adm/Logistica/FIRMA_CHOFER_2022_R-801.png'
+    });
+    const jsonFirmaMock = jest.fn();
+    await uploadFoto(
+      {
+        user: CHOFER_USER,
+        file: { path: '/tmp/sig.png', originalname: 'firma.png', size: 4096 },
+        body: { remito_id: 801, comprobante: 'R-801', ejemplar: 'EV_1', tipo: 'firma' }
+      },
+      { status: jest.fn(() => ({ json: jsonFirmaMock })), json: jsonFirmaMock }
+    );
+    expect(SharePointService.generateFileName).toHaveBeenCalledWith('2022', 'R-801_ev_1', '.png', 'FIRMA_CHOFER');
+    expect(jsonFirmaMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ok: true,
+        foto: expect.objectContaining({
+          tipo: 'firma',
+          fileName: 'FIRMA_CHOFER_2022_R-801_20261201.png',
+          sharepointUploaded: true
+        })
+      })
+    );
+
+    // 2. Proxy GET /api/remitos/evidencias/:id/firma -> 403 / 404 / SharePoint / fallback BD / 500
+    expect((await request(app).get('/api/remitos/evidencias/18/firma?exp=9999999999&sig=bad')).status).toBe(403);
+    const signedFirma = signFirmaUrl(18);
+    expect(signedFirma).toMatch(/^\/api\/remitos\/evidencias\/18\/firma\?exp=\d+&sig=[a-f0-9]+$/);
+
+    // No permitir usar token de foto en /firma ni viceversa
+    const signedFoto = signFotoUrl(18);
+    expect((await request(app).get(signedFoto.replace('/foto?', '/firma?'))).status).toBe(403);
+
+    const existsFalse = jest.spyOn(fs, 'existsSync').mockReturnValue(false);
+    SharePointService.downloadFromSharePoint.mockResolvedValueOnce({
+      ok: true,
+      buffer: Buffer.from('sp-firma-png'),
+      contentType: 'image/png',
+      source: 'powerautomate'
+    });
+    pool.query.mockResolvedValueOnce([
+      [
+        {
+          id: 18,
+          firma_url: '/uploads/FIRMA_CHOFER_2022_R-801.png',
+          firma_sharepoint_url: 'https://donyeyo.sharepoint.com/sites/Adm/Logistica/FIRMA_CHOFER_2022_R-801.png',
+          firma_nombre_archivo: 'FIRMA_CHOFER_2022_R-801.png',
+          firma_digital_base64: null
+        }
+      ]
+    ]);
+    const spFirmaRes = await request(app).get(signedFirma);
+    expect(spFirmaRes.status).toBe(200);
+    expect(spFirmaRes.headers['content-type']).toContain('image/png');
+    expect(spFirmaRes.body).toEqual(Buffer.from('sp-firma-png'));
+
+    // Fallback BD histórico cuando firma_digital_base64 existe en BD
+    SharePointService.downloadFromSharePoint.mockResolvedValueOnce({ ok: false, error: 'missing' });
+    const legacyB64 = Buffer.from('legacy-sig-png').toString('base64');
+    pool.query.mockResolvedValueOnce([
+      [
+        {
+          id: 18,
+          firma_url: null,
+          firma_sharepoint_url: null,
+          firma_nombre_archivo: null,
+          firma_digital_base64: `data:image/png;base64,${legacyB64}`
+        }
+      ]
+    ]);
+    const dbFirmaRes = await request(app).get(signedFirma);
+    expect(dbFirmaRes.status).toBe(200);
+    expect(dbFirmaRes.body).toEqual(Buffer.from('legacy-sig-png'));
+    existsFalse.mockRestore();
+
+    // 3. saveControl con firma_sharepoint_url y REMITO_STORE_SIGNATURE_DB=false NO guarda base64 en BD
+    const capturedParams = [];
+    const connLight = {
+      beginTransaction: jest.fn(),
+      rollback: jest.fn(),
+      commit: jest.fn(),
+      query: jest.fn(async (sql, params) => {
+        if (sql.includes('FROM REMITO WHERE')) return [[{ Id_transaccion_remito: 801, Numeroremito: 'R-801' }]];
+        if (sql.includes('FROM HOJA_RUTA_ITEM_REMITO')) return [[]];
+        if (sql.includes('INSERT INTO APP_REMITO_EJEMPLARES')) capturedParams.push(params);
+        return [{ affectedRows: 1 }];
+      })
+    };
+    withAuditConnection.mockImplementation(async (_u, fn) => fn(connLight));
+    pool.query.mockResolvedValueOnce([[CHOFER_USER]]);
+
+    const saveLight = await request(app)
+      .put('/api/remitos/801/control')
+      .set('x-user-email', CHOFER_USER.email)
+      .send({
+        firmado_cliente: true,
+        evidencias: [
+          {
+            foto_url: '/uploads/f801.jpg',
+            foto_sharepoint_url: 'https://sp/f801.jpg',
+            foto_nombre_archivo: 'f801.jpg',
+            firma_url: '/uploads/s801.png',
+            firma_sharepoint_url: 'https://sp/s801.png',
+            firma_nombre_archivo: 's801.png',
+            firma_digital_base64: 'data:image/png;base64,PESADA',
+            firma_receptor_dni: '30111222'
+          }
+        ]
+      });
+    expect(saveLight.status).toBe(200);
+    // Columna index 12 es firma_digital_base64 -> debe ir NULL al estar en SharePoint y REMITO_STORE_SIGNATURE_DB=false
+    expect(capturedParams[0][12]).toBeNull();
+    expect(capturedParams[0][13]).toBe('/uploads/s801.png');
+    expect(capturedParams[0][14]).toBe('https://sp/s801.png');
+    expect(capturedParams[0][15]).toBe('s801.png');
+
+    // 4. buscar remito con has_firma_db=1 sin base64 expone firma_preview_url y tiene_firma_digital=true
+    pool.query
+      .mockResolvedValueOnce([[CHOFER_USER]])
+      .mockResolvedValueOnce([[{ Id_transaccion_remito: 802, Numeroremito: 'R-802', Fecha: '2026-12-01' }]])
+      .mockResolvedValueOnce([
+        [
+          {
+            id: 33,
+            id_transaccion_remito: 802,
+            ejemplar: 'ORIGINAL',
+            firmado_cliente: 1,
+            firmado_intermediario: 0,
+            no_firmado: 0,
+            foto_url: '/uploads/f802.jpg',
+            firma_url: '/uploads/s802.png',
+            firma_sharepoint_url: 'https://sp/s802.png',
+            firma_nombre_archivo: 's802.png',
+            has_firma_db: 0
+          }
+        ]
+      ]);
+    const searchSig = await request(app)
+      .get('/api/remitos/buscar?q=802')
+      .set('x-user-email', CHOFER_USER.email);
+    expect(searchSig.status).toBe(200);
+    expect(searchSig.body.remito.tiene_firma_digital).toBe(true);
+    expect(searchSig.body.remito.firma_preview_url).toMatch(/^\/api\/remitos\/evidencias\/33\/firma\?exp=/);
+
+    // 5. syncOffline retorna synced_remito_ids y errores separados
+    pool.query.mockResolvedValueOnce([[CHOFER_USER]]);
+    const syncMix = await request(app)
+      .post('/api/remitos/sync-offline')
+      .set('x-user-email', CHOFER_USER.email)
+      .send({
+        items: [
+          {
+            remito_id: 801,
+            firmado_cliente: true,
+            evidencias: [{ foto_url: '/uploads/ok.jpg', firma_url: '/uploads/ok.png', firma_receptor_dni: '30111222' }]
+          },
+          {
+            remito_id: 899,
+            firmado_cliente: true,
+            evidencias: []
+          }
+        ]
+      });
+    expect(syncMix.status).toBe(200);
+    expect(syncMix.body.synced_remito_ids).toEqual([801]);
+    expect(syncMix.body.errores).toHaveLength(1);
+
+    if (prevStoreSig === undefined) delete process.env.REMITO_STORE_SIGNATURE_DB;
+    else process.env.REMITO_STORE_SIGNATURE_DB = prevStoreSig;
   });
 });

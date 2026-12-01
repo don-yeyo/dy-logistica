@@ -161,6 +161,8 @@ test.describe('App Móvil Chofer - Flujo Encadenado por Lugar de Entrega', () =>
     await expect(page.getByText('¡Control Registrado!')).toBeVisible();
     expect(mock.getState().calls.remitoControlPut).toBe(1);
     expect(mock.getState().lastControlPayload.evidencias).toHaveLength(2);
+    expect(mock.getState().lastControlPayload.evidencias[0].firma_url).toBe('/uploads/FIRMA_CHOFER_mock.png');
+    expect(mock.getState().lastControlPayload.evidencias[0].firma_digital_base64).toBeNull();
     await expect(page.getByText('¡Control Registrado!')).toBeHidden({ timeout: 5000 });
 
     // Ir al listado secundario ("Ver pendientes") y re-abrir un remito ya registrado para sumar firma faltante
@@ -170,11 +172,16 @@ test.describe('App Móvil Chofer - Flujo Encadenado por Lugar de Entrega', () =>
 
     await page.getByText('R-0050-007900').click();
     await expect(page.getByText(/Remito ya registrado/i)).toBeVisible();
-    // Verificar que al reabrir un remito ya guardado con foto + URL de SharePoint, la vista previa carga realmente
+    // Verificar que al reabrir un remito ya guardado con foto + firma en SharePoint, ambas vistas previas cargan realmente
     const previewImg = page.locator('img.evidence-tile-img').first();
     await expect(previewImg).toBeVisible();
     await expect(previewImg).toHaveAttribute('src', /\/api\/remitos\/evidencias\/\d+\/foto/);
     await expect.poll(() => previewImg.evaluate((el) => el.complete && el.naturalWidth > 0)).toBe(true);
+
+    const sigImg = page.locator('img.evidence-sig-img').first();
+    await expect(sigImg).toBeVisible();
+    await expect(sigImg).toHaveAttribute('src', /\/api\/remitos\/evidencias\/\d+\/firma/);
+    await expect.poll(() => sigImg.evaluate((el) => el.complete && el.naturalWidth > 0)).toBe(true);
     await page.getByRole('button', { name: /Firma Distribuidor \/ Intermediario/i }).click();
     await page.getByRole('button', { name: /Confirmar \/ Guardar Remito/i }).click();
     await expect(page.getByText('¿Actualizar remito registrado?')).toBeVisible();

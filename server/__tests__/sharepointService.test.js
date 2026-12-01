@@ -97,9 +97,12 @@ describe('SharePointService', () => {
     );
   });
 
-  test('cubre defaults de generateFileName, JSON inválido, archivoPath vacío y response.data null', async () => {
+  test('cubre defaults de generateFileName (foto y firma), JSON inválido, archivoPath vacío y response.data null', async () => {
     expect(SharePointService.generateFileName()).toMatch(/^FOTO_CAM_CHOFER_DESCONOCIDO_SIN_CBTE_\d{14}\.jpg$/);
     expect(SharePointService.generateFileName('10', 'R-1', '.webp')).toMatch(/\.webp$/);
+    expect(SharePointService.generateFileName('10', 'R-1', '.png', 'FIRMA_CHOFER')).toMatch(
+      /^FIRMA_CHOFER_10_R-1_\d{14}\.png$/
+    );
 
     jest.spyOn(fs, 'readFileSync').mockReturnValue(Buffer.from('fake'));
     process.env.ENABLE_SHAREPOINT_UPLOAD = 'true';
