@@ -1,5 +1,6 @@
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 const { pool, withAuditConnection } = require('../config/db');
 const SharePointService = require('../services/sharepointService');
 const { uploadsDir } = require('../middlewares/uploadMiddleware');
@@ -17,6 +18,78 @@ const REMITOS_LUGAR_DIAS_ATRAS = Math.max(
   parseInt(process.env.REMITOS_LUGAR_DIAS_ATRAS || '30', 10) || 30,
   1
 );
+
+function getPhotoSigningSecret() {
+  return process.env.API_SECRET_KEY || 'dy_logistica_default_secret';
+}
+
+function getPhotoPreviewConfig() {
+  return {
+    storeInDb: String(process.env.REMITO_STORE_PHOTO_PREVIEW_DB ?? 'true').toLowerCase() !== 'false',
+    maxBytes: Math.max(parseInt(process.env.REMITO_PHOTO_PREVIEW_MAX_BYTES || '600000', 10) || 600000, 10000),
+    ttlSeconds: Math.max(parseInt(process.env.REMITO_PHOTO_URL_TTL_SECONDS || '3600', 10) || 3600, 60)
+  };
+}
+
+function signFotoUrl(evidenciaId) {
+  const { ttlSeconds } = getPhotoPreviewConfig();
+  const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
+  const sig = crypto
+    .createHmac('sha256', getPhotoSigningSecret())
+    .update(`${evidenciaId}:${exp}`)
+    .digest('hex');
+  return `/api/remitos/evidencias/${evidenciaId}/foto?exp=${exp}&sig=${sig}`;
+}
+
+function verifyFotoSignature(evidenciaId, exp, sig) {
+  if (!Number.isInteger(evidenciaId) || evidenciaId <= 0) return false;
+  const expNum = Number(exp);
+  if (!Number.isFinite(expNum) || expNum < Math.floor(Date.now() / 1000)) return false;
+
+  const expected = crypto
+    .createHmac('sha256', getPhotoSigningSecret())
+    .update(`${evidenciaId}:${exp}`)
+    .digest('hex');
+
+  const sigBuf = Buffer.from(String(sig || ''), 'utf8');
+  const expectedBuf = Buffer.from(expected, 'utf8');
+  if (sigBuf.length !== expectedBuf.length) return false;
+  return crypto.timingSafeEqual(sigBuf, expectedBuf);
+}
+
+function sanitizeFotoPreviewBase64(raw) {
+  const { storeInDb, maxBytes } = getPhotoPreviewConfig();
+  if (!storeInDb || !raw) return null;
+  const str = String(raw).trim();
+  if (!/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(str)) return null;
+  if (str.length > maxBytes) return null;
+  return str;
+}
+
+function inferLocalMimeType(fileName) {
+  const lower = String(fileName || '').toLowerCase();
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  return 'image/jpeg';
+}
+
+function readLocalPhotoAsDataUrl(fileName) {
+  const { storeInDb, maxBytes } = getPhotoPreviewConfig();
+  if (!storeInDb || !fileName) return null;
+  const safeName = path.basename(String(fileName).trim());
+  if (!safeName || safeName === '.' || safeName === '..') return null;
+
+  try {
+    const fullPath = path.join(uploadsDir, safeName);
+    if (!fs.existsSync(fullPath)) return null;
+    const buf = fs.readFileSync(fullPath);
+    if (!buf || buf.length === 0) return null;
+    const dataUrl = `data:${inferLocalMimeType(safeName)};base64,${buf.toString('base64')}`;
+    return dataUrl.length <= maxBytes ? dataUrl : null;
+  } catch (e) {
+    return null;
+  }
+}
 
 function getRemitoValidationConfig() {
   const rawMax = parseInt(process.env.REMITO_MAX_EVIDENCIAS || '4', 10);
@@ -48,29 +121,62 @@ async function fetchEjemplaresMap(remitoIds = []) {
   const cleanIds = Array.from(new Set(remitoIds.map(Number).filter((id) => Number.isInteger(id) && id > 0)));
   if (cleanIds.length === 0) return map;
 
-  const [rows] = await pool.query(
-    `SELECT
-       id,
-       id_transaccion_remito,
-       id_etapa,
-       nro_remito,
-       ejemplar,
-       firmado_cliente,
-       firmado_intermediario,
-       no_firmado,
-       observaciones,
-       foto_url,
-       foto_sharepoint_url,
-       foto_nombre_archivo,
-       firma_digital_base64,
-       firma_receptor_aclaracion,
-       firma_receptor_dni,
-       fecha_hora
-     FROM APP_REMITO_EJEMPLARES
-     WHERE id_transaccion_remito IN (${cleanIds.map(() => '?').join(',')})
-     ORDER BY FIELD(ejemplar, 'ORIGINAL','DUPLICADO','TRIPLICADO','CUATRIPLICADO','RECEPCION_VALORIZADA','OTRO'), id ASC`,
-    cleanIds
-  );
+  const placeholders = cleanIds.map(() => '?').join(',');
+  let rows;
+  try {
+    [rows] = await pool.query(
+      `SELECT
+         id,
+         id_transaccion_remito,
+         id_etapa,
+         nro_remito,
+         ejemplar,
+         firmado_cliente,
+         firmado_intermediario,
+         no_firmado,
+         observaciones,
+         foto_url,
+         foto_sharepoint_url,
+         foto_nombre_archivo,
+         (foto_preview_base64 IS NOT NULL) AS has_foto_preview,
+         firma_digital_base64,
+         firma_receptor_aclaracion,
+         firma_receptor_dni,
+         fecha_hora
+       FROM APP_REMITO_EJEMPLARES
+       WHERE id_transaccion_remito IN (${placeholders})
+       ORDER BY FIELD(ejemplar, 'ORIGINAL','DUPLICADO','TRIPLICADO','CUATRIPLICADO','RECEPCION_VALORIZADA','OTRO'), id ASC`,
+      cleanIds
+    );
+  } catch (err) {
+    if (err?.code === 'ER_BAD_FIELD_ERROR' || String(err?.message || '').includes('foto_preview_base64')) {
+      [rows] = await pool.query(
+        `SELECT
+           id,
+           id_transaccion_remito,
+           id_etapa,
+           nro_remito,
+           ejemplar,
+           firmado_cliente,
+           firmado_intermediario,
+           no_firmado,
+           observaciones,
+           foto_url,
+           foto_sharepoint_url,
+           foto_nombre_archivo,
+           firma_digital_base64,
+           firma_receptor_aclaracion,
+           firma_receptor_dni,
+           fecha_hora
+         FROM APP_REMITO_EJEMPLARES
+         WHERE id_transaccion_remito IN (${placeholders})
+         ORDER BY FIELD(ejemplar, 'ORIGINAL','DUPLICADO','TRIPLICADO','CUATRIPLICADO','RECEPCION_VALORIZADA','OTRO'), id ASC`,
+        cleanIds
+      );
+    } else {
+      throw err;
+    }
+  }
 
   for (const r of rows || []) {
     if (!map.has(r.id_transaccion_remito)) {
@@ -107,21 +213,29 @@ function computeConsolidatedStatus(ejemplares = [], row = {}) {
  * al contrato de remito utilizado por el frontend mobile.
  */
 function mapRemitoRow(row, rawEjemplares = [], options = {}) {
-  const ejemplares = (rawEjemplares || []).map((e) => ({
-    id: e.id || null,
-    ejemplar: e.ejemplar,
-    firmado_cliente: Boolean(e.firmado_cliente),
-    firmado_intermediario: Boolean(e.firmado_intermediario),
-    no_firmado: Boolean(e.no_firmado),
-    observaciones: e.observaciones || '',
-    foto_url: e.foto_url || null,
-    foto_sharepoint_url: e.foto_sharepoint_url || null,
-    foto_nombre_archivo: e.foto_nombre_archivo || null,
-    firma_digital_base64: e.firma_digital_base64 || null,
-    firma_receptor_aclaracion: e.firma_receptor_aclaracion || '',
-    firma_receptor_dni: e.firma_receptor_dni || '',
-    fecha_hora: e.fecha_hora || null
-  }));
+  const ejemplares = (rawEjemplares || []).map((e) => {
+    const hasFotoSource = Boolean(
+      e.foto_url || e.foto_sharepoint_url || e.foto_nombre_archivo || e.has_foto_preview
+    );
+    const fotoPreviewUrl = e.id && hasFotoSource ? signFotoUrl(Number(e.id)) : null;
+
+    return {
+      id: e.id || null,
+      ejemplar: e.ejemplar,
+      firmado_cliente: Boolean(e.firmado_cliente),
+      firmado_intermediario: Boolean(e.firmado_intermediario),
+      no_firmado: Boolean(e.no_firmado),
+      observaciones: e.observaciones || '',
+      foto_url: e.foto_url || null,
+      foto_sharepoint_url: e.foto_sharepoint_url || null,
+      foto_nombre_archivo: e.foto_nombre_archivo || null,
+      foto_preview_url: fotoPreviewUrl,
+      firma_digital_base64: e.firma_digital_base64 || null,
+      firma_receptor_aclaracion: e.firma_receptor_aclaracion || '',
+      firma_receptor_dni: e.firma_receptor_dni || '',
+      fecha_hora: e.fecha_hora || null
+    };
+  });
 
   const ejemplaresRegistrados = ejemplares.length;
   const ejemplaresEsperados = 1;
@@ -137,9 +251,13 @@ function mapRemitoRow(row, rawEjemplares = [], options = {}) {
   const hasCliente = estadoFirma === 'FIRMADO_CLIENTE' || estadoFirma === 'FIRMADO_AMBOS';
   const hasInterm = estadoFirma === 'FIRMADO_INTERMEDIARIO' || estadoFirma === 'FIRMADO_AMBOS';
 
-  const firstFotoEjemplar = ejemplares.find((e) => e.foto_sharepoint_url || e.foto_url);
+  const firstFotoEjemplar = ejemplares.find(
+    (e) => e.foto_sharepoint_url || e.foto_url || e.foto_preview_url
+  );
   const firstObsEjemplar = ejemplares.find((e) => e.observaciones && e.observaciones.trim());
-  const firstSigRaw = (rawEjemplares || []).find((e) => e.firma_digital_base64 || e.firma_receptor_aclaracion || e.firma_receptor_dni);
+  const firstSigRaw = (rawEjemplares || []).find(
+    (e) => e.firma_digital_base64 || e.firma_receptor_aclaracion || e.firma_receptor_dni
+  );
 
   const fotoUrl =
     firstFotoEjemplar?.foto_sharepoint_url ||
@@ -156,6 +274,7 @@ function mapRemitoRow(row, rawEjemplares = [], options = {}) {
     foto_url: e.foto_url || null,
     foto_sharepoint_url: e.foto_sharepoint_url || null,
     foto_nombre_archivo: e.foto_nombre_archivo || null,
+    foto_preview_url: e.foto_preview_url || null,
     firma_digital_base64: e.firma_digital_base64 || null,
     firma_receptor_aclaracion: e.firma_receptor_aclaracion || '',
     firma_receptor_dni: e.firma_receptor_dni || '',
@@ -193,6 +312,7 @@ function mapRemitoRow(row, rawEjemplares = [], options = {}) {
     foto_url: fotoUrl,
     foto_sharepoint_url: fotoUrl && String(fotoUrl).startsWith('http') ? fotoUrl : null,
     foto_nombre_archivo: firstFotoEjemplar?.foto_nombre_archivo || null,
+    foto_preview_url: firstFotoEjemplar?.foto_preview_url || null,
     firma_digital_base64: firstSigRaw?.firma_digital_base64 || null,
     firma_receptor_aclaracion: firstSigRaw?.firma_receptor_aclaracion || '',
     firma_receptor_dni: firstSigRaw?.firma_receptor_dni || '',
@@ -235,6 +355,7 @@ function normalizeIncomingEjemplares(body = {}) {
       foto_url: ev?.foto_url ? String(ev.foto_url) : null,
       foto_sharepoint_url: ev?.foto_sharepoint_url ? String(ev.foto_sharepoint_url) : null,
       foto_nombre_archivo: ev?.foto_nombre_archivo ? String(ev.foto_nombre_archivo) : null,
+      foto_preview_base64: sanitizeFotoPreviewBase64(ev?.foto_preview_base64),
       firma_digital_base64: ev?.firma_digital_base64 ? String(ev.firma_digital_base64) : null,
       firma_receptor_aclaracion: ev?.firma_receptor_aclaracion
         ? String(ev.firma_receptor_aclaracion).trim()
@@ -253,6 +374,7 @@ function normalizeIncomingEjemplares(body = {}) {
         foto_url: body.foto_url ? String(body.foto_url) : null,
         foto_sharepoint_url: body.foto_sharepoint_url ? String(body.foto_sharepoint_url) : null,
         foto_nombre_archivo: body.foto_nombre_archivo ? String(body.foto_nombre_archivo) : null,
+        foto_preview_base64: sanitizeFotoPreviewBase64(body.foto_preview_base64),
         firma_digital_base64: body.firma_digital_base64 ? String(body.firma_digital_base64) : null,
         firma_receptor_aclaracion: body.firma_receptor_aclaracion
           ? String(body.firma_receptor_aclaracion).trim()
@@ -274,6 +396,7 @@ function normalizeIncomingEjemplares(body = {}) {
         foto_url: item.foto_url ? String(item.foto_url) : null,
         foto_sharepoint_url: item.foto_sharepoint_url ? String(item.foto_sharepoint_url) : null,
         foto_nombre_archivo: item.foto_nombre_archivo ? String(item.foto_nombre_archivo) : null,
+        foto_preview_base64: sanitizeFotoPreviewBase64(item.foto_preview_base64),
         firma_digital_base64: item.firma_digital_base64 ? String(item.firma_digital_base64) : null,
         firma_receptor_aclaracion: item.firma_receptor_aclaracion
           ? String(item.firma_receptor_aclaracion).trim()
@@ -296,6 +419,7 @@ function normalizeIncomingEjemplares(body = {}) {
         foto_url: body.foto_url ? String(body.foto_url) : null,
         foto_sharepoint_url: body.foto_sharepoint_url ? String(body.foto_sharepoint_url) : null,
         foto_nombre_archivo: body.foto_nombre_archivo ? String(body.foto_nombre_archivo) : null,
+        foto_preview_base64: sanitizeFotoPreviewBase64(body.foto_preview_base64),
         firma_digital_base64: body.firma_digital_base64 ? String(body.firma_digital_base64) : null,
         firma_receptor_aclaracion: body.firma_receptor_aclaracion
           ? String(body.firma_receptor_aclaracion).trim()
@@ -331,8 +455,15 @@ function normalizeIncomingEjemplares(body = {}) {
 
     if (!ej.no_firmado) {
       const hasPhoto = isEvidenciasPayload
-        ? Boolean(ej.foto_url || ej.foto_sharepoint_url)
-        : Boolean(ej.foto_url || ej.foto_sharepoint_url || body.foto_url || body.foto_sharepoint_url);
+        ? Boolean(ej.foto_url || ej.foto_sharepoint_url || ej.foto_preview_base64)
+        : Boolean(
+            ej.foto_url ||
+              ej.foto_sharepoint_url ||
+              ej.foto_preview_base64 ||
+              body.foto_url ||
+              body.foto_sharepoint_url ||
+              body.foto_preview_base64
+          );
       if (rules.requirePhoto && !hasPhoto) {
         return { error: `${prefix}Debe adjuntar una fotografía legible del remito físico.` };
       }
@@ -686,13 +817,23 @@ async function persistControlInDatabase(remitoId, user, payload, normalizedEjemp
       );
 
       for (const ej of normalizedEjemplares) {
+        const hasAnyFotoRef = Boolean(
+          ej.foto_url || ej.foto_sharepoint_url || ej.foto_nombre_archivo || ej.foto_preview_base64
+        );
+        const fallbackLocalName =
+          ej.foto_nombre_archivo ||
+          (ej.foto_url && String(ej.foto_url).startsWith('/uploads/') ? path.basename(ej.foto_url) : null);
+        const previewToStore = hasAnyFotoRef
+          ? ej.foto_preview_base64 || readLocalPhotoAsDataUrl(fallbackLocalName)
+          : null;
+
         await connection.query(
           `INSERT INTO APP_REMITO_EJEMPLARES
              (id_transaccion_remito, id_etapa, nro_remito, ejemplar, firmado_cliente, firmado_intermediario, no_firmado,
-              observaciones, foto_url, foto_sharepoint_url, foto_nombre_archivo,
+              observaciones, foto_url, foto_sharepoint_url, foto_nombre_archivo, foto_preview_base64,
               firma_digital_base64, firma_receptor_aclaracion, firma_receptor_dni,
               organizacion_id_chofer, usuario_email, fecha_hora)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
            ON DUPLICATE KEY UPDATE
              id_etapa = VALUES(id_etapa),
              nro_remito = VALUES(nro_remito),
@@ -703,6 +844,10 @@ async function persistControlInDatabase(remitoId, user, payload, normalizedEjemp
              foto_url = VALUES(foto_url),
              foto_sharepoint_url = VALUES(foto_sharepoint_url),
              foto_nombre_archivo = VALUES(foto_nombre_archivo),
+             foto_preview_base64 = CASE
+               WHEN VALUES(foto_url) IS NULL AND VALUES(foto_sharepoint_url) IS NULL AND VALUES(foto_preview_base64) IS NULL THEN NULL
+               ELSE COALESCE(VALUES(foto_preview_base64), foto_preview_base64)
+             END,
              firma_digital_base64 = VALUES(firma_digital_base64),
              firma_receptor_aclaracion = VALUES(firma_receptor_aclaracion),
              firma_receptor_dni = VALUES(firma_receptor_dni),
@@ -721,6 +866,7 @@ async function persistControlInDatabase(remitoId, user, payload, normalizedEjemp
             ej.foto_url || null,
             ej.foto_sharepoint_url || null,
             ej.foto_nombre_archivo || null,
+            previewToStore || null,
             ej.firma_digital_base64 ?? firma_digital_base64 ?? null,
             ej.firma_receptor_aclaracion ?? firma_receptor_aclaracion ?? null,
             ej.firma_receptor_dni ?? firma_receptor_dni ?? null,
@@ -903,6 +1049,11 @@ async function uploadFoto(req, res) {
     const localUrl = `/uploads/${finalFileName}`;
     const sharepointUrl = spResult.isRemote ? spResult.url : null;
     const effectivePhotoUrl = sharepointUrl || localUrl;
+    const sharepointUploaded = Boolean(spResult.isRemote);
+    const sharepointWarning =
+      !sharepointUploaded && process.env.ENABLE_SHAREPOINT_UPLOAD === 'true'
+        ? spResult.error || 'No se pudo subir a SharePoint; se guardó respaldo local.'
+        : null;
 
     return res.json({
       ok: true,
@@ -912,6 +1063,8 @@ async function uploadFoto(req, res) {
         url: localUrl,
         sharepointUrl,
         effectiveUrl: effectivePhotoUrl,
+        sharepointUploaded,
+        sharepointWarning,
         sizeKb: Math.round(file.size / 1024)
       }
     });
@@ -921,6 +1074,99 @@ async function uploadFoto(req, res) {
       ok: false,
       error: 'Error al procesar la fotografía.',
       details: error.message
+    });
+  }
+}
+
+/**
+ * Proxy seguro (firmado HMAC + TTL) para servir la foto de una evidencia al editar remitos.
+ * Resuelve en orden: 1) Disco local (/uploads), 2) SharePoint (PA Download / Graph), 3) Preview optimizada en BD.
+ */
+async function getEvidenciaFoto(req, res) {
+  try {
+    const evidenciaId = Number(req.params.evidenciaId);
+    const { exp, sig } = req.query || {};
+
+    if (!verifyFotoSignature(evidenciaId, exp, sig)) {
+      return res.status(403).json({
+        ok: false,
+        error: 'Enlace de imagen inválido o expirado.'
+      });
+    }
+
+    const [rows] = await pool.query(
+      `SELECT id, foto_url, foto_sharepoint_url, foto_nombre_archivo, foto_preview_base64
+       FROM APP_REMITO_EJEMPLARES
+       WHERE id = ?
+       LIMIT 1`,
+      [evidenciaId]
+    );
+
+    if (!rows || rows.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: 'Evidencia no encontrada.'
+      });
+    }
+
+    const row = rows[0];
+    const localFileCandidate =
+      row.foto_nombre_archivo ||
+      (row.foto_url && String(row.foto_url).startsWith('/uploads/')
+        ? path.basename(String(row.foto_url))
+        : null);
+
+    // 1. Archivo local en servidor (uploadsDir)
+    if (localFileCandidate) {
+      const safeName = path.basename(String(localFileCandidate).trim());
+      if (safeName && safeName !== '.' && safeName !== '..') {
+        const fullPath = path.join(uploadsDir, safeName);
+        if (fs.existsSync(fullPath)) {
+          const buf = fs.readFileSync(fullPath);
+          if (buf && buf.length > 0) {
+            res.setHeader('Content-Type', inferLocalMimeType(safeName));
+            res.setHeader('Cache-Control', 'private, max-age=300');
+            return res.status(200).send(buf);
+          }
+        }
+      }
+    }
+
+    // 2. Descarga remota desde SharePoint (Power Automate Download / Microsoft Graph)
+    if (row.foto_sharepoint_url || row.foto_nombre_archivo) {
+      const spDl = await SharePointService.downloadFromSharePoint({
+        sharepointUrl: row.foto_sharepoint_url,
+        fileName: row.foto_nombre_archivo || localFileCandidate
+      });
+      if (spDl?.ok && spDl.buffer) {
+        res.setHeader('Content-Type', spDl.contentType || 'image/jpeg');
+        res.setHeader('Cache-Control', 'private, max-age=300');
+        return res.status(200).send(spDl.buffer);
+      }
+    }
+
+    // 3. Respaldo desde vista previa optimizada en BD (serverless / offline)
+    if (row.foto_preview_base64) {
+      const match = String(row.foto_preview_base64).trim().match(/^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i);
+      if (match) {
+        const buf = Buffer.from(match[2], 'base64');
+        if (buf.length > 0) {
+          res.setHeader('Content-Type', match[1]);
+          res.setHeader('Cache-Control', 'private, max-age=300');
+          return res.status(200).send(buf);
+        }
+      }
+    }
+
+    return res.status(404).json({
+      ok: false,
+      error: 'Imagen no disponible en servidor local, SharePoint ni caché de base de datos.'
+    });
+  } catch (error) {
+    console.error(`[RemitosController.getEvidenciaFoto] Error: ${error.message}`);
+    return res.status(500).json({
+      ok: false,
+      error: 'Error al recuperar la imagen de evidencia.'
     });
   }
 }
@@ -979,5 +1225,8 @@ module.exports = {
   getViajes,
   saveControl,
   uploadFoto,
-  syncOffline
+  getEvidenciaFoto,
+  syncOffline,
+  signFotoUrl,
+  verifyFotoSignature
 };
