@@ -396,14 +396,24 @@ export default function DevolucionesPage({ hojaRuta, selectedLugar, onChangeLuga
     if (!target) return;
 
     const clean = String(code || '').trim();
-    const norm = normalizeBarcode(clean);
+    const compact = clean.replace(/[^0-9A-Za-z]/g, '');
+    const norm = normalizeBarcode(compact || clean);
 
     const matched =
       (catalogos.productos || []).find((p) => {
         const mtx = String(p.codigomtx || '').trim();
-        return mtx && (mtx === clean || (norm && normalizeBarcode(mtx) === norm));
+        const mtxCompact = mtx.replace(/[^0-9A-Za-z]/g, '');
+        return (
+          mtx &&
+          (mtx === clean ||
+            (compact && mtxCompact === compact) ||
+            (norm && normalizeBarcode(mtxCompact || mtx) === norm))
+        );
       }) ||
-      (catalogos.productos || []).find((p) => String(p.codigo || '').trim() === clean);
+      (catalogos.productos || []).find((p) => {
+        const cod = String(p.codigo || '').trim();
+        return cod === clean || (compact && cod === compact);
+      });
 
     setScannerTarget(null);
 
@@ -857,9 +867,10 @@ export default function DevolucionesPage({ hojaRuta, selectedLugar, onChangeLuga
             </div>
 
             <BarcodeScanner
+              scanMode="product"
               onScanSuccess={handleBarcodeDetectedForProduct}
               onError={(err) => console.warn('[Devoluciones Scanner] error:', err)}
-              tipText="Alinee el código de barras del producto (MTX) dentro del recuadro"
+              tipText="Alinee el código de barras EAN-13 del producto (MTX) dentro del recuadro"
               manualButtonLabel="Ingresar MTX manualmente"
               manualModalTitle="Ingresar Código MTX"
               manualModalDescription="Ingrese el código MTX del producto para buscarlo y seleccionarlo."

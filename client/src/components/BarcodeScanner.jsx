@@ -1,6 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
-import { Flashlight, FlashlightOff, Camera, Keyboard, AlertCircle, RefreshCw, Volume2, VolumeX } from 'lucide-react';
+import {
+  Flashlight,
+  FlashlightOff,
+  Keyboard,
+  AlertCircle,
+  Volume2,
+  VolumeX,
+  ZoomIn
+} from 'lucide-react';
 
 /**
  * Reproduce un tono 'beep' de confirmación usando Web Audio API.
@@ -28,10 +36,42 @@ function playBeepSound() {
   }
 }
 
+function getFormatsForMode(scanMode, customFormats) {
+  if (Array.isArray(customFormats) && customFormats.length > 0) {
+    return customFormats;
+  }
+  if (scanMode === 'product') {
+    return [
+      Html5QrcodeSupportedFormats.EAN_13,
+      Html5QrcodeSupportedFormats.EAN_8,
+      Html5QrcodeSupportedFormats.UPC_A,
+      Html5QrcodeSupportedFormats.UPC_E,
+      Html5QrcodeSupportedFormats.ITF,
+      Html5QrcodeSupportedFormats.CODE_128,
+      Html5QrcodeSupportedFormats.CODE_39,
+      Html5QrcodeSupportedFormats.CODE_93,
+      Html5QrcodeSupportedFormats.QR_CODE
+    ];
+  }
+  return [
+    Html5QrcodeSupportedFormats.CODE_128,
+    Html5QrcodeSupportedFormats.CODE_39,
+    Html5QrcodeSupportedFormats.EAN_13,
+    Html5QrcodeSupportedFormats.EAN_8,
+    Html5QrcodeSupportedFormats.UPC_A,
+    Html5QrcodeSupportedFormats.UPC_E,
+    Html5QrcodeSupportedFormats.ITF,
+    Html5QrcodeSupportedFormats.CODE_93,
+    Html5QrcodeSupportedFormats.QR_CODE
+  ];
+}
+
 export default function BarcodeScanner({
   onScanSuccess,
   onError,
   isPaused = false,
+  scanMode = 'all',
+  formats,
   tipText = 'Alinee el código de barras del remito dentro del recuadro',
   manualButtonLabel = 'Ingresar número manualmente',
   manualModalTitle = 'Ingreso Manual',
@@ -40,9 +80,10 @@ export default function BarcodeScanner({
   manualSubmitLabel = 'Buscar Remito'
 }) {
   const [scannerId] = useState(() => `reader-${Math.random().toString(36).substring(2, 9)}`);
-  const [cameraActive, setCameraActive] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
   const [torchSupported, setTorchSupported] = useState(false);
+  const [zoomRange, setZoomRange] = useState(null);
+  const [zoomActive, setZoomActive] = useState(false);
   const [errorMessage, setErrorMessage] = useState(null);
   const [manualCode, setManualCode] = useState('');
   const [showManualModal, setShowManualModal] = useState(false);
@@ -50,6 +91,26 @@ export default function BarcodeScanner({
 
   const html5QrCodeRef = useRef(null);
   const lastScannedTimeRef = useRef(0);
+  const onScanSuccessRef = useRef(onScanSuccess);
+  const onErrorRef = useRef(onError);
+  const soundEnabledRef = useRef(soundEnabled);
+  const isPausedRef = useRef(isPaused);
+
+  useEffect(() => {
+    onScanSuccessRef.current = onScanSuccess;
+  }, [onScanSuccess]);
+
+  useEffect(() => {
+    onErrorRef.current = onError;
+  }, [onError]);
+
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
+
+  useEffect(() => {
+    isPausedRef.current = isPaused;
+  }, [isPaused]);
 
   useEffect(() => {
     let isMounted = true;
@@ -57,84 +118,104 @@ export default function BarcodeScanner({
     async function startScanner() {
       try {
         setErrorMessage(null);
-        const formatsToSupport = [
-          Html5QrcodeSupportedFormats.CODE_128,
-          Html5QrcodeSupportedFormats.CODE_39,
-          Html5QrcodeSupportedFormats.EAN_13,
-          Html5QrcodeSupportedFormats.EAN_8,
-          Html5QrcodeSupportedFormats.UPC_A,
-          Html5QrcodeSupportedFormats.UPC_E,
-          Html5QrcodeSupportedFormats.QR_CODE
-        ];
+        const formatsToSupport = getFormatsForMode(scanMode, formats);
 
         const html5QrCode = new Html5Qrcode(scannerId, {
           formatsToSupport,
+          experimentalFeatures: {
+            useBarCodeDetectorIfSupported: true
+          },
           verbose: false
         });
         html5QrCodeRef.current = html5QrCode;
 
-        const config = {
-          fps: 15,
-          qrbox: (viewfinderWidth, viewfinderHeight) => {
-            // Rectángulo horizontal adaptado a códigos de barra 1D en papel
-            const width = Math.min(viewfinderWidth * 0.88, 360);
-            const height = Math.min(viewfinderHeight * 0.45, 140);
-            return { width: Math.floor(width), height: Math.floor(height) };
-          },
-          aspectRatio: 1.0,
+        const hasNativeDetector = typeof window !== 'undefined' && 'BarcodeDetector' in window;
+        const baseConfig = {
+          fps: hasNativeDetector ? 20 : 14,
           disableFlip: false
         };
-
-        await html5QrCode.start(
-          { facingMode: 'environment' },
-          config,
-          (decodedText, decodedResult) => {
-            if (!isMounted || isPaused) return;
-
-            const now = Date.now();
-            if (now - lastScannedTimeRef.current < 1500) {
-              return; // Evitar disparos repetidos consecutivos en milisegundos
-            }
-            lastScannedTimeRef.current = now;
-
-            // Feedback sonoro y háptico
-            if (soundEnabled) playBeepSound();
-            if (navigator.vibrate) {
-              try { navigator.vibrate([80, 40, 80]); } catch (e) { }
-            }
-
-            console.log(`[BarcodeScanner] Código 1D detectado: ${decodedText}`);
-            if (onScanSuccess) {
-              onScanSuccess(decodedText.trim(), decodedResult);
-            }
-          },
-          (errorMessage) => {
-            // Lectura continua de frames
+        const hdConfig = {
+          ...baseConfig,
+          videoConstraints: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            focusMode: { ideal: 'continuous' }
           }
-        );
+        };
+
+        const handleDecodeSuccess = (decodedText, decodedResult) => {
+          if (!isMounted || isPausedRef.current) return;
+
+          const now = Date.now();
+          if (now - lastScannedTimeRef.current < 1500) {
+            return;
+          }
+          lastScannedTimeRef.current = now;
+
+          if (soundEnabledRef.current) playBeepSound();
+          if (navigator.vibrate) {
+            try {
+              navigator.vibrate([80, 40, 80]);
+            } catch (e) {
+              // Vibración no disponible
+            }
+          }
+
+          console.log(`[BarcodeScanner] Código detectado (${scanMode}): ${decodedText}`);
+          if (onScanSuccessRef.current) {
+            onScanSuccessRef.current(String(decodedText || '').trim(), decodedResult);
+          }
+        };
+
+        const handleDecodeFrameError = () => {
+          // Lectura continua de frames
+        };
+
+        try {
+          await html5QrCode.start(
+            { facingMode: 'environment' },
+            hdConfig,
+            handleDecodeSuccess,
+            handleDecodeFrameError
+          );
+        } catch (hdErr) {
+          console.debug('[BarcodeScanner] Reintentando con configuración estándar:', hdErr?.message);
+          await html5QrCode.start(
+            { facingMode: 'environment' },
+            baseConfig,
+            handleDecodeSuccess,
+            handleDecodeFrameError
+          );
+        }
 
         if (isMounted) {
-          setCameraActive(true);
-          // Verificar soporte de linterna / torch
           try {
-            const track = html5QrCode.getRunningTrackCameraCapabilities();
-            if (track && track.torchFeature && track.torchFeature().isSupported()) {
+            const caps = html5QrCode.getRunningTrackCameraCapabilities();
+            if (caps?.torchFeature && caps.torchFeature().isSupported()) {
               setTorchSupported(true);
             }
-          } catch (tErr) {
-            console.debug('Torch feature check:', tErr);
+            const zoomCap = caps?.zoomFeature ? caps.zoomFeature() : null;
+            if (zoomCap && zoomCap.isSupported()) {
+              const min = zoomCap.min() || 1;
+              const max = zoomCap.max() || 1;
+              if (max > min) {
+                setZoomRange({ min, max, target: Math.min(2, max) });
+              }
+            }
+          } catch (capErr) {
+            console.debug('Camera capabilities check:', capErr);
           }
         }
       } catch (err) {
         console.warn('[BarcodeScanner] Error al iniciar cámara:', err);
         if (isMounted) {
-          setCameraActive(false);
           setErrorMessage(
-            err.message?.includes('Permission')
+            err?.message?.includes('Permission')
               ? 'Permiso de cámara denegado. Habilite el acceso a la cámara en los permisos de su navegador.'
               : 'No se pudo acceder a la cámara trasera. Puede ingresar el código manualmente.'
           );
-          if (onError) onError(err);
+          if (onErrorRef.current) onErrorRef.current(err);
         }
       }
     }
@@ -146,9 +227,10 @@ export default function BarcodeScanner({
       if (html5QrCodeRef.current) {
         try {
           if (html5QrCodeRef.current.isScanning) {
-            html5QrCodeRef.current.stop().then(() => {
-              html5QrCodeRef.current.clear();
-            }).catch(e => console.debug('Stop scanner err:', e));
+            html5QrCodeRef.current
+              .stop()
+              .then(() => html5QrCodeRef.current.clear())
+              .catch((e) => console.debug('Stop scanner err:', e));
           } else {
             html5QrCodeRef.current.clear();
           }
@@ -157,9 +239,8 @@ export default function BarcodeScanner({
         }
       }
     };
-  }, [scannerId, isPaused]);
+  }, [scannerId, scanMode, formats]);
 
-  // Alternar linterna / torch
   const toggleTorch = async () => {
     if (!html5QrCodeRef.current || !torchSupported) return;
     try {
@@ -173,7 +254,20 @@ export default function BarcodeScanner({
     }
   };
 
-  // Manejo de envío manual
+  const toggleZoom = async () => {
+    if (!html5QrCodeRef.current || !zoomRange) return;
+    try {
+      const nextActive = !zoomActive;
+      const zoomVal = nextActive ? zoomRange.target : zoomRange.min;
+      await html5QrCodeRef.current.applyVideoConstraints({
+        advanced: [{ zoom: zoomVal }]
+      });
+      setZoomActive(nextActive);
+    } catch (e) {
+      console.warn('Error al ajustar zoom:', e);
+    }
+  };
+
   const handleManualSubmit = (e) => {
     e.preventDefault();
     const clean = manualCode.trim();
@@ -199,9 +293,7 @@ export default function BarcodeScanner({
             <div className="scanner-corner bottom-left"></div>
             <div className="scanner-corner bottom-right"></div>
           </div>
-          <p className="scanner-tip-text">
-            {tipText}
-          </p>
+          <p className="scanner-tip-text">{tipText}</p>
         </div>
 
         {/* Barra superior de utilidades flotante */}
@@ -215,6 +307,18 @@ export default function BarcodeScanner({
             >
               {torchOn ? <FlashlightOff size={18} /> : <Flashlight size={18} />}
               <span>{torchOn ? 'Linterna ON' : 'Linterna'}</span>
+            </button>
+          )}
+
+          {zoomRange && (
+            <button
+              type="button"
+              className={`scanner-tool-btn ${zoomActive ? 'active' : ''}`}
+              onClick={toggleZoom}
+              title={zoomActive ? 'Volver a zoom 1x' : `Acercar zoom (${zoomRange.target}x)`}
+            >
+              <ZoomIn size={18} />
+              <span>{zoomActive ? `${zoomRange.target}x` : '1x'}</span>
             </button>
           )}
 
@@ -261,7 +365,9 @@ export default function BarcodeScanner({
                 <div className="modal-header-icon">
                   <Keyboard size={24} />
                 </div>
-                <h3 style={{ margin: 0, fontSize: '1.2rem', color: 'var(--text-main)' }}>{manualModalTitle}</h3>
+                <h3 style={{ margin: 0, fontSize: '1.2rem', color: 'var(--text-main)' }}>
+                  {manualModalTitle}
+                </h3>
               </div>
             </div>
 
