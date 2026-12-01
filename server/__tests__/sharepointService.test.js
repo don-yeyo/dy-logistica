@@ -158,9 +158,10 @@ describe('SharePointService', () => {
     expect(loc4.driveRelativePath).toBe('Evidencias/FOTO_4.jpg');
   });
 
-  test('downloadFromSharePoint soporta Power Automate (binario y JSON base64) y fallback Microsoft Graph con caché de token', async () => {
-    // 1. Vía POWERAUTOMATE_DOWNLOAD_URL (Buffer PNG)
+  test('downloadFromSharePoint soporta Power Automate (binario, JSON base64/$content, GET/POST) y fallback Microsoft Graph con caché de token', async () => {
+    // 1. Vía POWERAUTOMATE_DOWNLOAD_URL (Buffer PNG, payload estricto { filename, path })
     process.env.POWERAUTOMATE_DOWNLOAD_URL = 'https://flow.example.com/download';
+    delete process.env.POWERAUTOMATE_DOWNLOAD_METHOD;
     axios.post.mockResolvedValueOnce({
       status: 200,
       headers: { 'content-type': 'image/png' },
@@ -173,9 +174,25 @@ describe('SharePointService', () => {
     expect(paBin.ok).toBe(true);
     expect(paBin.source).toBe('powerautomate');
     expect(paBin.contentType).toBe('image/png');
+    expect(axios.post).toHaveBeenLastCalledWith(
+      'https://flow.example.com/download',
+      { filename: 'f.png', path: 'Log/f.png' },
+      expect.any(Object)
+    );
 
-    // 2. Vía POWERAUTOMATE_DOWNLOAD_URL (JSON en Buffer con imagebase64 dataURL)
+    // 2. Vía POWERAUTOMATE_DOWNLOAD_URL (JSON SharePoint conector $content / $content-type + imagebase64)
     axios.post.mockResolvedValueOnce({
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+      data: Buffer.from(JSON.stringify({ '$content-type': 'image/jpeg', '$content': 'AQID' }))
+    });
+    const paSpConn = await SharePointService.downloadFromSharePoint({ fileName: 'sp.jpg' });
+    expect(paSpConn.ok).toBe(true);
+    expect(paSpConn.contentType).toBe('image/jpeg');
+
+    // 2b. Vía POWERAUTOMATE_DOWNLOAD_METHOD=GET con query params
+    process.env.POWERAUTOMATE_DOWNLOAD_METHOD = 'GET';
+    axios.get.mockResolvedValueOnce({
       status: 200,
       headers: { 'content-type': 'application/json' },
       data: Buffer.from(JSON.stringify({ imagebase64: 'data:image/webp;base64,UklGRg==' }))
@@ -183,9 +200,17 @@ describe('SharePointService', () => {
     const paJson = await SharePointService.downloadFromSharePoint({ fileName: 'f.webp' });
     expect(paJson.ok).toBe(true);
     expect(paJson.contentType).toBe('image/webp');
+    expect(axios.get).toHaveBeenLastCalledWith(
+      'https://flow.example.com/download',
+      expect.objectContaining({ params: { filename: 'f.webp', path: 'f.webp' } })
+    );
 
-    // 3. Fallback a Graph cuando PA falla
-    axios.post.mockRejectedValueOnce(new Error('PA Download unavailable'));
+    // 3. Fallback a Graph cuando PA falla con response.data Buffer JSON
+    process.env.POWERAUTOMATE_DOWNLOAD_METHOD = 'POST';
+    axios.post.mockRejectedValueOnce({
+      message: 'Request failed with status code 400',
+      response: { status: 400, data: Buffer.from('{"error":{"code":"TriggerRequestMethodNotValid"}}') }
+    });
     process.env.AZURE_AD_TENANT_ID = 'tenant-1';
     process.env.AZURE_AD_CLIENT_ID = 'client-1';
     process.env.AZURE_AD_CLIENT_SECRET = 'secret-val';

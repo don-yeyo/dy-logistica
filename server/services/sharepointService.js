@@ -139,11 +139,19 @@ function extractBufferFromDownloadPayload(data, fallbackContentType) {
   }
 
   if (typeof data === 'object') {
-    const rawB64 = data.imagebase64 || data.fileContent || data.content || data.base64 || data.resultado;
+    const rawB64 =
+      data.$content ||
+      data.imagebase64 ||
+      data.fileContent ||
+      data.content ||
+      data.base64 ||
+      data.resultado;
     if (typeof rawB64 === 'string' && rawB64.trim()) {
       const dataUrlMatch = rawB64.trim().match(/^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i);
       const b64Clean = dataUrlMatch ? dataUrlMatch[2] : rawB64.trim();
-      const mime = dataUrlMatch ? dataUrlMatch[1] : (data.contentType || fallbackContentType);
+      const mime = dataUrlMatch
+        ? dataUrlMatch[1]
+        : data['$content-type'] || data.contentType || fallbackContentType;
       const buf = Buffer.from(b64Clean, 'base64');
       if (buf.length > 0) {
         return { buffer: buf, contentType: mime };
@@ -340,21 +348,26 @@ class SharePointService {
     // Opción A: Flujo Power Automate de descarga (si está configurado)
     const downloadFlowUrl = String(process.env.POWERAUTOMATE_DOWNLOAD_URL || '').trim();
     if (downloadFlowUrl && !isPlaceholder(downloadFlowUrl)) {
+      const flowMethod = String(process.env.POWERAUTOMATE_DOWNLOAD_METHOD || 'POST').trim().toUpperCase();
+      const flowPayload = {
+        filename: fileName || '',
+        path: loc.driveRelativePath || ''
+      };
       try {
-        const resFlow = await axios.post(
-          downloadFlowUrl,
-          {
-            filename: fileName || '',
-            sharepoint_url: sharepointUrl || '',
-            path: loc.driveRelativePath || ''
-          },
-          {
-            headers: { 'Content-Type': 'application/json' },
-            responseType: 'arraybuffer',
-            timeout: 30000,
-            ...buildAxiosTlsConfig()
-          }
-        );
+        const resFlow =
+          flowMethod === 'GET'
+            ? await axios.get(downloadFlowUrl, {
+                params: flowPayload,
+                responseType: 'arraybuffer',
+                timeout: 30000,
+                ...buildAxiosTlsConfig()
+              })
+            : await axios.post(downloadFlowUrl, flowPayload, {
+                headers: { 'Content-Type': 'application/json' },
+                responseType: 'arraybuffer',
+                timeout: 30000,
+                ...buildAxiosTlsConfig()
+              });
 
         const extracted = extractBufferFromDownloadPayload(
           resFlow.data,
@@ -369,7 +382,16 @@ class SharePointService {
           };
         }
       } catch (flowErr) {
-        console.warn(`[SharePoint] Falló descarga vía Power Automate: ${flowErr.message}`);
+        let extra = '';
+        if (flowErr.response?.data) {
+          const errText = Buffer.isBuffer(flowErr.response.data)
+            ? flowErr.response.data.toString('utf8').slice(0, 220)
+            : JSON.stringify(flowErr.response.data).slice(0, 220);
+          if (errText) extra = ` | detalle=${errText}`;
+        }
+        console.warn(
+          `[SharePoint] Falló descarga vía Power Automate (method=${flowMethod}, status=${flowErr.response?.status || 'N/A'}): ${flowErr.message}${extra}`
+        );
       }
     }
 

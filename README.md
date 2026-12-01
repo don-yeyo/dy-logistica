@@ -148,7 +148,7 @@ node server/setup_glog_app.js
 | `CLIENTES_HABITUALES_DIAS_ATRAS` | Días hacia atrás (`180`) para acotar el selector de clientes en Devoluciones y Cajones a los habituales del chofer en ese destino |
 | `ADMIN_DEFAULT_PAGE_SIZE`, `ADMIN_MAX_PAGE_SIZE` | Tamaño de página por defecto (`15`) y máximo (`100`) en grillas del Gestor de Escritorio |
 | `AZURE_AD_TENANT_ID`, `AZURE_AD_CLIENT_ID`, `AZURE_AD_CLIENT_SECRET` | Credenciales de Microsoft Entra ID (y descarga vía Microsoft Graph) |
-| `ENABLE_SHAREPOINT_UPLOAD`, `POWERAUTOMATE_URL`, `SHAREPOINT_FQDN`, `POWERAUTOMATE_DOWNLOAD_URL`, `SHAREPOINT_SITE_HOSTNAME`, `SHAREPOINT_SITE_PATH`, `SHAREPOINT_FOLDER_PATH`, `SHAREPOINT_ALLOW_INSECURE_TLS` | Envío (`{ filename, imagebase64, use_ia: false }`) y recuperación de fotos desde SharePoint / Power Automate (y TLS local en desarrollo) |
+| `ENABLE_SHAREPOINT_UPLOAD`, `POWERAUTOMATE_URL`, `SHAREPOINT_FQDN`, `POWERAUTOMATE_DOWNLOAD_URL`, `POWERAUTOMATE_DOWNLOAD_METHOD`, `SHAREPOINT_SITE_HOSTNAME`, `SHAREPOINT_SITE_PATH`, `SHAREPOINT_FOLDER_PATH`, `SHAREPOINT_ALLOW_INSECURE_TLS` | Envío (`{ filename, imagebase64, use_ia: false }`) y recuperación (`{ filename, path }` vía `POST` o `GET`) de fotos desde SharePoint / Power Automate (y TLS local en desarrollo) |
 | `SUGERENCIAS_EMAILS_DESTINO` | Lista de emails destino separados por coma para recibir sugerencias de mejora |
 | `ENABLE_DEVOLUCIONES_EMAIL`, `DEVOLUCIONES_EMAIL_BCC` | Envío automático de comprobante de devolución al cliente (`true`) y copia oculta interna opcional |
 | `ALERTA_SMTP_HOST`, `ALERTA_SMTP_PORT`, `ALERTA_SMTP_USER`, `ALERTA_SMTP_PASSWORD`, `ALERTA_SMTP_NAME`, `ALERTA_SMTP_ENCRYPT` | Servidor SMTP primario para envío de sugerencias y notificaciones internas |
