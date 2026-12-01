@@ -222,7 +222,7 @@ describe('RemitosController', () => {
   });
 
   test('POST /api/remitos/upload-foto y /sync-offline', async () => {
-    jest.spyOn(fs, 'renameSync').mockImplementation(() => {});
+    jest.spyOn(fs, 'renameSync').mockImplementation(() => { });
     const res400 = { status: jest.fn().mockReturnThis(), json: jest.fn() };
     await uploadFoto({ user: CHOFER_USER, body: {}, file: null }, res400);
     expect(res400.status).toHaveBeenCalledWith(400);
@@ -791,10 +791,8 @@ describe('RemitosController - ramas extendidas', () => {
   });
 
   test('saveControl sanitiza foto_preview_base64, lee archivo local de respaldo y uploadFoto reporta sharepointWarning', async () => {
-    const prevStorePhotoDb = process.env.REMITO_STORE_PHOTO_PREVIEW_DB;
     const prevMaxBytes = process.env.REMITO_PHOTO_PREVIEW_MAX_BYTES;
     const prevSpEnabled = process.env.ENABLE_SHAREPOINT_UPLOAD;
-    process.env.REMITO_STORE_PHOTO_PREVIEW_DB = 'true';
     process.env.REMITO_PHOTO_PREVIEW_MAX_BYTES = '10000';
     process.env.ENABLE_SHAREPOINT_UPLOAD = 'true';
 
@@ -851,7 +849,7 @@ describe('RemitosController - ramas extendidas', () => {
     readSpy.mockRestore();
 
     // uploadFoto cuando SharePoint falla pero guarda copia local -> incluye sharepointWarning
-    jest.spyOn(fs, 'renameSync').mockImplementation(() => {});
+    jest.spyOn(fs, 'renameSync').mockImplementation(() => { });
     SharePointService.uploadToSharePoint.mockResolvedValueOnce({
       success: false,
       isRemote: false,
@@ -877,8 +875,6 @@ describe('RemitosController - ramas extendidas', () => {
       })
     );
 
-    if (prevStorePhotoDb === undefined) delete process.env.REMITO_STORE_PHOTO_PREVIEW_DB;
-    else process.env.REMITO_STORE_PHOTO_PREVIEW_DB = prevStorePhotoDb;
     if (prevMaxBytes === undefined) delete process.env.REMITO_PHOTO_PREVIEW_MAX_BYTES;
     else process.env.REMITO_PHOTO_PREVIEW_MAX_BYTES = prevMaxBytes;
     if (prevSpEnabled === undefined) delete process.env.ENABLE_SHAREPOINT_UPLOAD;
@@ -930,7 +926,7 @@ describe('RemitosController - ramas extendidas', () => {
     process.env.REMITO_STORE_SIGNATURE_DB = 'false';
 
     // 1. uploadFoto con tipo='firma' usa prefijo FIRMA_CHOFER y retorna tipo='firma'
-    jest.spyOn(fs, 'renameSync').mockImplementation(() => {});
+    jest.spyOn(fs, 'renameSync').mockImplementation(() => { });
     SharePointService.generateFileName.mockReturnValueOnce('FIRMA_CHOFER_2022_R-801_20261201.png');
     SharePointService.uploadToSharePoint.mockResolvedValueOnce({
       success: true,
@@ -978,10 +974,10 @@ describe('RemitosController - ramas extendidas', () => {
       [
         {
           id: 18,
-          firma_url: '/uploads/FIRMA_CHOFER_2022_R-801.png',
-          firma_sharepoint_url: 'https://donyeyo.sharepoint.com/sites/Adm/Logistica/FIRMA_CHOFER_2022_R-801.png',
-          firma_nombre_archivo: 'FIRMA_CHOFER_2022_R-801.png',
-          firma_digital_base64: null
+          local_url: '/uploads/FIRMA_CHOFER_2022_R-801.png',
+          sp_url: 'https://donyeyo.sharepoint.com/sites/Adm/Logistica/FIRMA_CHOFER_2022_R-801.png',
+          file_name: 'FIRMA_CHOFER_2022_R-801.png',
+          db_base64: null
         }
       ]
     ]);
@@ -997,10 +993,10 @@ describe('RemitosController - ramas extendidas', () => {
       [
         {
           id: 18,
-          firma_url: null,
-          firma_sharepoint_url: null,
-          firma_nombre_archivo: null,
-          firma_digital_base64: `data:image/png;base64,${legacyB64}`
+          local_url: null,
+          sp_url: null,
+          file_name: null,
+          db_base64: `data:image/png;base64,${legacyB64}`
         }
       ]
     ]);
