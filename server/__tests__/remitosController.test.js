@@ -709,10 +709,10 @@ describe('RemitosController - ramas extendidas', () => {
       [
         {
           id: 15,
-          foto_url: '/uploads/test_local.jpg',
-          foto_sharepoint_url: null,
-          foto_nombre_archivo: 'test_local.jpg',
-          foto_preview_base64: null
+          local_url: '/uploads/test_local.jpg',
+          sp_url: null,
+          file_name: 'test_local.jpg',
+          db_base64: null
         }
       ]
     ]);
@@ -737,10 +737,10 @@ describe('RemitosController - ramas extendidas', () => {
       [
         {
           id: 15,
-          foto_url: '/uploads/missing.png',
-          foto_sharepoint_url: 'https://donyeyo.sharepoint.com/sites/Adm/Log/missing.png',
-          foto_nombre_archivo: 'missing.png',
-          foto_preview_base64: null
+          local_url: '/uploads/missing.png',
+          sp_url: 'https://donyeyo.sharepoint.com/sites/Adm/Log/missing.png',
+          file_name: 'missing.png',
+          db_base64: null
         }
       ]
     ]);
@@ -756,10 +756,10 @@ describe('RemitosController - ramas extendidas', () => {
       [
         {
           id: 15,
-          foto_url: '/uploads/missing2.jpg',
-          foto_sharepoint_url: null,
-          foto_nombre_archivo: 'missing2.jpg',
-          foto_preview_base64: `data:image/jpeg;base64,${rawPreview}`
+          local_url: '/uploads/missing2.jpg',
+          sp_url: null,
+          file_name: 'missing2.jpg',
+          db_base64: `data:image/jpeg;base64,${rawPreview}`
         }
       ]
     ]);
@@ -773,10 +773,10 @@ describe('RemitosController - ramas extendidas', () => {
       [
         {
           id: 15,
-          foto_url: null,
-          foto_sharepoint_url: null,
-          foto_nombre_archivo: null,
-          foto_preview_base64: null
+          local_url: null,
+          sp_url: null,
+          file_name: null,
+          db_base64: null
         }
       ]
     ]);
@@ -791,8 +791,10 @@ describe('RemitosController - ramas extendidas', () => {
   });
 
   test('saveControl sanitiza foto_preview_base64, lee archivo local de respaldo y uploadFoto reporta sharepointWarning', async () => {
+    const prevStorePhotoDb = process.env.REMITO_STORE_PHOTO_PREVIEW_DB;
     const prevMaxBytes = process.env.REMITO_PHOTO_PREVIEW_MAX_BYTES;
     const prevSpEnabled = process.env.ENABLE_SHAREPOINT_UPLOAD;
+    process.env.REMITO_STORE_PHOTO_PREVIEW_DB = 'true';
     process.env.REMITO_PHOTO_PREVIEW_MAX_BYTES = '10000';
     process.env.ENABLE_SHAREPOINT_UPLOAD = 'true';
 
@@ -875,6 +877,8 @@ describe('RemitosController - ramas extendidas', () => {
       })
     );
 
+    if (prevStorePhotoDb === undefined) delete process.env.REMITO_STORE_PHOTO_PREVIEW_DB;
+    else process.env.REMITO_STORE_PHOTO_PREVIEW_DB = prevStorePhotoDb;
     if (prevMaxBytes === undefined) delete process.env.REMITO_PHOTO_PREVIEW_MAX_BYTES;
     else process.env.REMITO_PHOTO_PREVIEW_MAX_BYTES = prevMaxBytes;
     if (prevSpEnabled === undefined) delete process.env.ENABLE_SHAREPOINT_UPLOAD;
