@@ -445,6 +445,12 @@ export async function saveDraftSection(
           foto_nombre_archivo: ev.foto_nombre_archivo || null,
           foto_preview_url: ev.foto_preview_url || null,
           capturedPhotoDataUrl: ev.capturedPhotoDataUrl || null,
+          firma_url: ev.firma_url || null,
+          firma_sharepoint_url: ev.firma_sharepoint_url || null,
+          firma_nombre_archivo: ev.firma_nombre_archivo || null,
+          firma_preview_url: ev.firma_preview_url || null,
+          tiene_firma_digital: Boolean(ev.tiene_firma_digital),
+          capturedFirmaDataUrl: ev.capturedFirmaDataUrl || null,
           firma_digital_base64: ev.firma_digital_base64 || null,
           firma_receptor_aclaracion: ev.firma_receptor_aclaracion || '',
           firma_receptor_dni: ev.firma_receptor_dni || ''
@@ -487,7 +493,13 @@ export async function saveDraftSection(
 
           const legacySig = entry.signatureInfo || {};
           const effectiveSig =
-            ej.firma_digital_base64 || (ejIdx === 0 ? legacySig.firma_digital_base64 : null);
+            ej.capturedFirmaDataUrl ||
+            ej.firma_digital_base64 ||
+            ej.firma_url ||
+            ej.firma_sharepoint_url ||
+            ej.firma_preview_url ||
+            ej.tiene_firma_digital ||
+            (ejIdx === 0 ? legacySig.firma_digital_base64 : null);
           if (rules.requireSignature && !effectiveSig) {
             throw new Error(
               `En Remitos (${labelRemito}), ${prefix}la firma digital en pantalla es obligatoria.`
@@ -506,14 +518,21 @@ export async function saveDraftSection(
       }
 
       const serializedEjemplares = [];
+      let uploadConnectivityLost = false;
       for (let ejIdx = 0; ejIdx < orderedEjemplares.length; ejIdx += 1) {
         const ej = orderedEjemplares[ejIdx];
         let fotoUrl = ej.foto_url || null;
         let fotoSharepointUrl = ej.foto_sharepoint_url || null;
         let fotoNombreArchivo = ej.foto_nombre_archivo || null;
 
-        if (navigator.onLine && ej.capturedPhotoDataUrl) {
-          try {
+        let firmaUrl = ej.firma_url || null;
+        let firmaSharepointUrl = ej.firma_sharepoint_url || null;
+        let firmaNombreArchivo = ej.firma_nombre_archivo || null;
+
+        if (navigator.onLine && !uploadConnectivityLost) {
+          const uploadTasks = [];
+
+          if (ej.capturedPhotoDataUrl) {
             const fileObj = dataUrlToFile(
               ej.capturedPhotoDataUrl,
               `remito_${entry.remitoId}_ev${ejIdx + 1}.jpg`
@@ -524,22 +543,64 @@ export async function saveDraftSection(
               formData.append('remito_id', entry.remitoId);
               formData.append('comprobante', entry.comprobante || '');
               formData.append('ejemplar', ej.ejemplar || 'ORIGINAL');
+              formData.append('tipo', 'foto');
 
-              const uploadRes = await uploadFotoRemito(formData);
-              if (uploadRes && uploadRes.ok && uploadRes.foto) {
-                fotoUrl = uploadRes.foto.url;
-                fotoNombreArchivo = uploadRes.foto.fileName;
-                fotoSharepointUrl = uploadRes.foto.sharepointUrl;
-              }
+              uploadTasks.push(
+                uploadFotoRemito(formData)
+                  .then((uploadRes) => {
+                    if (uploadRes && uploadRes.ok && uploadRes.foto) {
+                      fotoUrl = uploadRes.foto.url;
+                      fotoNombreArchivo = uploadRes.foto.fileName;
+                      fotoSharepointUrl = uploadRes.foto.sharepointUrl;
+                    }
+                  })
+                  .catch((uploadErr) => {
+                    if (isConnectivityError(uploadErr)) uploadConnectivityLost = true;
+                    console.warn(`[DraftSaver] Error subiendo foto de remito ${entry.remitoId}:`, uploadErr);
+                  })
+              );
             }
-          } catch (uploadErr) {
-            console.warn(`[DraftSaver] Error subiendo foto de remito ${entry.remitoId}:`, uploadErr);
+          }
+
+          if (ej.capturedFirmaDataUrl) {
+            const firmaFile = dataUrlToFile(
+              ej.capturedFirmaDataUrl,
+              `remito_${entry.remitoId}_firma${ejIdx + 1}.png`
+            );
+            if (firmaFile) {
+              const fdFirma = new FormData();
+              fdFirma.append('foto', firmaFile);
+              fdFirma.append('remito_id', entry.remitoId);
+              fdFirma.append('comprobante', entry.comprobante || '');
+              fdFirma.append('ejemplar', ej.ejemplar || 'ORIGINAL');
+              fdFirma.append('tipo', 'firma');
+
+              uploadTasks.push(
+                uploadFotoRemito(fdFirma)
+                  .then((uploadRes) => {
+                    if (uploadRes && uploadRes.ok && uploadRes.foto) {
+                      firmaUrl = uploadRes.foto.url;
+                      firmaNombreArchivo = uploadRes.foto.fileName;
+                      firmaSharepointUrl = uploadRes.foto.sharepointUrl;
+                    }
+                  })
+                  .catch((uploadErr) => {
+                    if (isConnectivityError(uploadErr)) uploadConnectivityLost = true;
+                    console.warn(`[DraftSaver] Error subiendo firma de remito ${entry.remitoId}:`, uploadErr);
+                  })
+              );
+            }
+          }
+
+          if (uploadTasks.length > 0) {
+            await Promise.all(uploadTasks);
           }
         }
 
         const legacySig = entry.signatureInfo || {};
         const useLegacySig =
-          ejIdx === 0 && !ej.firma_digital_base64 && Boolean(legacySig.firma_digital_base64);
+          ejIdx === 0 && !ej.firma_digital_base64 && !ej.capturedFirmaDataUrl && Boolean(legacySig.firma_digital_base64);
+        const hasRemoteOrLocalFirma = Boolean(firmaUrl || firmaSharepointUrl || firmaNombreArchivo);
 
         serializedEjemplares.push({
           ejemplar: ej.ejemplar || 'ORIGINAL',
@@ -551,9 +612,19 @@ export async function saveDraftSection(
           foto_sharepoint_url: fotoSharepointUrl,
           foto_nombre_archivo: fotoNombreArchivo,
           foto_preview_base64: ej.capturedPhotoDataUrl || null,
-          firma_digital_base64: useLegacySig
-            ? legacySig.firma_digital_base64
-            : ej.firma_digital_base64 || null,
+          pendingPhotoDataUrl: !fotoUrl && ej.capturedPhotoDataUrl ? ej.capturedPhotoDataUrl : undefined,
+          firma_url: firmaUrl,
+          firma_sharepoint_url: firmaSharepointUrl,
+          firma_nombre_archivo: firmaNombreArchivo,
+          tiene_firma_digital: Boolean(
+            hasRemoteOrLocalFirma || ej.capturedFirmaDataUrl || ej.firma_digital_base64 || ej.tiene_firma_digital || useLegacySig
+          ),
+          firma_digital_base64: hasRemoteOrLocalFirma
+            ? null
+            : useLegacySig
+              ? legacySig.firma_digital_base64
+              : ej.capturedFirmaDataUrl || ej.firma_digital_base64 || null,
+          pendingFirmaDataUrl: !firmaUrl && ej.capturedFirmaDataUrl ? ej.capturedFirmaDataUrl : undefined,
           firma_receptor_aclaracion: useLegacySig
             ? legacySig.firma_receptor_aclaracion || null
             : ej.firma_receptor_aclaracion || null,
@@ -566,7 +637,9 @@ export async function saveDraftSection(
       const firstItem = serializedEjemplares[0];
       const anyCliente = serializedEjemplares.some((e) => e.firmado_cliente);
       const anyInterm = serializedEjemplares.some((e) => e.firmado_intermediario);
-      const firstSigned = serializedEjemplares.find((e) => e.firma_digital_base64);
+      const firstSigned = serializedEjemplares.find(
+        (e) => e.firma_url || e.firma_sharepoint_url || e.firma_digital_base64 || e.tiene_firma_digital
+      );
       const estadoFirmaConsolidado =
         anyCliente && anyInterm
           ? 'FIRMADO_AMBOS'
@@ -575,6 +648,11 @@ export async function saveDraftSection(
           : anyInterm
           ? 'FIRMADO_INTERMEDIARIO'
           : 'NO_FIRMADO';
+
+      const shouldQueueOffline = !navigator.onLine || uploadConnectivityLost;
+      const cleanEjemplaresForOnline = serializedEjemplares.map(
+        ({ pendingPhotoDataUrl, pendingFirmaDataUrl, ...rest }) => rest
+      );
 
       const payload = {
         firmado_cliente: anyCliente,
@@ -585,29 +663,59 @@ export async function saveDraftSection(
         foto_sharepoint_url: firstItem.foto_sharepoint_url || null,
         foto_nombre_archivo: firstItem.foto_nombre_archivo || null,
         foto_preview_base64: firstItem.foto_preview_base64 || null,
+        evidencias: cleanEjemplaresForOnline.map((e, idx) => ({
+          index: idx + 1,
+          foto_url: e.foto_url,
+          foto_sharepoint_url: e.foto_sharepoint_url,
+          foto_nombre_archivo: e.foto_nombre_archivo,
+          foto_preview_base64: e.foto_preview_base64 || null,
+          firma_url: e.firma_url || null,
+          firma_sharepoint_url: e.firma_sharepoint_url || null,
+          firma_nombre_archivo: e.firma_nombre_archivo || null,
+          tiene_firma_digital: Boolean(e.tiene_firma_digital),
+          firma_digital_base64: e.firma_digital_base64,
+          firma_receptor_aclaracion: e.firma_receptor_aclaracion,
+          firma_receptor_dni: e.firma_receptor_dni,
+          observaciones: e.observaciones
+        })),
+        ejemplares: cleanEjemplaresForOnline,
+        ejemplar: firstItem.ejemplar || 'ORIGINAL',
+        estado_firma: estadoFirmaConsolidado,
+        firma_url: firstSigned?.firma_url || null,
+        firma_sharepoint_url: firstSigned?.firma_sharepoint_url || null,
+        firma_nombre_archivo: firstSigned?.firma_nombre_archivo || null,
+        tiene_firma_digital: Boolean(firstSigned?.tiene_firma_digital),
+        firma_digital_base64: firstSigned?.firma_digital_base64 || null,
+        firma_receptor_aclaracion: firstSigned?.firma_receptor_aclaracion || null,
+        firma_receptor_dni: firstSigned?.firma_receptor_dni || null,
+        id_etapa: entry.id_etapa || null,
+        comprobante: entry.comprobante || null,
+        sincronizado_offline: shouldQueueOffline ? 1 : 0
+      };
+
+      const offlinePayload = {
+        ...payload,
         evidencias: serializedEjemplares.map((e, idx) => ({
           index: idx + 1,
           foto_url: e.foto_url,
           foto_sharepoint_url: e.foto_sharepoint_url,
           foto_nombre_archivo: e.foto_nombre_archivo,
           foto_preview_base64: e.foto_preview_base64 || null,
+          pendingPhotoDataUrl: e.pendingPhotoDataUrl,
+          firma_url: e.firma_url || null,
+          firma_sharepoint_url: e.firma_sharepoint_url || null,
+          firma_nombre_archivo: e.firma_nombre_archivo || null,
+          tiene_firma_digital: Boolean(e.tiene_firma_digital),
           firma_digital_base64: e.firma_digital_base64,
+          pendingFirmaDataUrl: e.pendingFirmaDataUrl,
           firma_receptor_aclaracion: e.firma_receptor_aclaracion,
           firma_receptor_dni: e.firma_receptor_dni,
           observaciones: e.observaciones
         })),
-        ejemplares: serializedEjemplares,
-        ejemplar: firstItem.ejemplar || 'ORIGINAL',
-        estado_firma: estadoFirmaConsolidado,
-        firma_digital_base64: firstSigned?.firma_digital_base64 || null,
-        firma_receptor_aclaracion: firstSigned?.firma_receptor_aclaracion || null,
-        firma_receptor_dni: firstSigned?.firma_receptor_dni || null,
-        id_etapa: entry.id_etapa || null,
-        comprobante: entry.comprobante || null,
-        sincronizado_offline: !navigator.onLine ? 1 : 0
+        ejemplares: serializedEjemplares
       };
 
-      if (navigator.onLine) {
+      if (!shouldQueueOffline) {
         try {
           await submitControlRemito(entry.remitoId, payload);
         } catch (err) {
@@ -616,7 +724,7 @@ export async function saveDraftSection(
             op_type: 'remito',
             remito_id: entry.remitoId,
             comprobante: entry.comprobante,
-            ...payload,
+            ...offlinePayload,
             sincronizado_offline: 1
           });
           offlineQueued = true;
@@ -627,7 +735,7 @@ export async function saveDraftSection(
           op_type: 'remito',
           remito_id: entry.remitoId,
           comprobante: entry.comprobante,
-          ...payload
+          ...offlinePayload
         });
         offlineQueued = true;
         if (refreshPendingCount) await refreshPendingCount();

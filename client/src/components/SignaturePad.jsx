@@ -23,9 +23,11 @@ export default function SignaturePad({
   const [localAclaracion, setLocalAclaracion] = useState(aclaracion);
   const [localDni, setLocalDni] = useState(dni);
   const [hasStroke, setHasStroke] = useState(Boolean(signatureDataUrl));
+  const [imgLoadError, setImgLoadError] = useState(false);
 
   const canvasRef = useRef(null);
   const isDrawingRef = useRef(false);
+  const didModifyStrokeRef = useRef(false);
 
   useEffect(() => {
     setLocalAclaracion(aclaracion || '');
@@ -33,7 +35,12 @@ export default function SignaturePad({
   }, [aclaracion, dni]);
 
   useEffect(() => {
+    setImgLoadError(false);
+  }, [signatureDataUrl]);
+
+  useEffect(() => {
     if (!isOpen || !canvasRef.current) return;
+    didModifyStrokeRef.current = false;
     const canvas = canvasRef.current;
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = '#ffffff';
@@ -46,6 +53,7 @@ export default function SignaturePad({
     if (signatureDataUrl) {
       setHasStroke(true);
       const img = new Image();
+      img.crossOrigin = 'anonymous';
       img.onload = () => {
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
         setHasStroke(true);
@@ -77,6 +85,7 @@ export default function SignaturePad({
     ctx.beginPath();
     ctx.moveTo(pos.x, pos.y);
     isDrawingRef.current = true;
+    didModifyStrokeRef.current = true;
     setHasStroke(true);
   };
 
@@ -100,17 +109,28 @@ export default function SignaturePad({
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+    didModifyStrokeRef.current = true;
     setHasStroke(false);
   };
 
   const handleSaveSignature = () => {
     const cleanAclaracion = localAclaracion.trim();
     const cleanDni = localDni.trim();
-    const dataUrl = hasStroke && canvasRef.current ? canvasRef.current.toDataURL('image/png') : null;
+    const signatureChanged = Boolean(didModifyStrokeRef.current);
 
-    if (onConfirm) {
+    if (signatureChanged) {
+      const dataUrl = hasStroke && canvasRef.current ? canvasRef.current.toDataURL('image/png') : null;
+      if (onConfirm) {
+        onConfirm({
+          firma_digital_base64: dataUrl,
+          signatureChanged: true,
+          firma_receptor_aclaracion: cleanAclaracion,
+          firma_receptor_dni: cleanDni
+        });
+      }
+    } else if (onConfirm) {
       onConfirm({
-        firma_digital_base64: dataUrl,
+        signatureChanged: false,
         firma_receptor_aclaracion: cleanAclaracion,
         firma_receptor_dni: cleanDni
       });
@@ -143,12 +163,17 @@ export default function SignaturePad({
               }
             }}
           >
-            {signatureDataUrl ? (
-              <img src={signatureDataUrl} alt="Firma digital" className="evidence-sig-img" />
+            {signatureDataUrl && !imgLoadError ? (
+              <img
+                src={signatureDataUrl}
+                alt="Firma digital"
+                className="evidence-sig-img"
+                onError={() => setImgLoadError(true)}
+              />
             ) : (
               <div className="evidence-sig-missing-stroke">
                 <PenTool size={22} />
-                <span>Tocar para dibujar firma</span>
+                <span>{imgLoadError ? 'Firma guardada (tocar para editar)' : 'Tocar para dibujar firma'}</span>
               </div>
             )}
 

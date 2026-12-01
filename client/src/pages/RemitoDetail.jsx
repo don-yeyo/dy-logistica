@@ -42,6 +42,12 @@ function createEmptyEvidencia(idx = 0) {
     foto_nombre_archivo: null,
     foto_preview_url: null,
     capturedPhoto: null,
+    firma_url: null,
+    firma_sharepoint_url: null,
+    firma_nombre_archivo: null,
+    firma_preview_url: null,
+    tiene_firma_digital: false,
+    capturedFirmaDataUrl: null,
     firma_digital_base64: null,
     firma_receptor_aclaracion: '',
     firma_receptor_dni: ''
@@ -76,6 +82,14 @@ function buildInitialState(remito) {
       foto_nombre_archivo: e.foto_nombre_archivo || null,
       foto_preview_url: e.foto_preview_url || (idx === 0 ? remito.foto_preview_url || null : null),
       capturedPhoto: null,
+      firma_url: e.firma_url || (idx === 0 ? remito.firma_url || null : null),
+      firma_sharepoint_url: e.firma_sharepoint_url || (idx === 0 ? remito.firma_sharepoint_url || null : null),
+      firma_nombre_archivo: e.firma_nombre_archivo || (idx === 0 ? remito.firma_nombre_archivo || null : null),
+      firma_preview_url: e.firma_preview_url || (idx === 0 ? remito.firma_preview_url || null : null),
+      tiene_firma_digital: Boolean(
+        e.tiene_firma_digital || e.firma_preview_url || e.firma_url || e.firma_digital_base64
+      ),
+      capturedFirmaDataUrl: null,
       firma_digital_base64: e.firma_digital_base64 || null,
       firma_receptor_aclaracion: e.firma_receptor_aclaracion || '',
       firma_receptor_dni: e.firma_receptor_dni || ''
@@ -84,6 +98,10 @@ function buildInitialState(remito) {
     remito.foto_url ||
     remito.foto_sharepoint_url ||
     remito.foto_preview_url ||
+    remito.firma_url ||
+    remito.firma_sharepoint_url ||
+    remito.firma_preview_url ||
+    remito.tiene_firma_digital ||
     remito.firma_digital_base64 ||
     remito.firma_receptor_dni ||
     remito.firma_receptor_aclaracion
@@ -96,6 +114,14 @@ function buildInitialState(remito) {
         foto_nombre_archivo: remito.foto_nombre_archivo || null,
         foto_preview_url: remito.foto_preview_url || null,
         capturedPhoto: null,
+        firma_url: remito.firma_url || null,
+        firma_sharepoint_url: remito.firma_sharepoint_url || null,
+        firma_nombre_archivo: remito.firma_nombre_archivo || null,
+        firma_preview_url: remito.firma_preview_url || null,
+        tiene_firma_digital: Boolean(
+          remito.tiene_firma_digital || remito.firma_preview_url || remito.firma_url || remito.firma_digital_base64
+        ),
+        capturedFirmaDataUrl: null,
         firma_digital_base64: remito.firma_digital_base64 || null,
         firma_receptor_aclaracion: remito.firma_receptor_aclaracion || '',
         firma_receptor_dni: remito.firma_receptor_dni || ''
@@ -124,6 +150,12 @@ function serializeStateSnapshot(state) {
       foto_nombre_archivo: ev.foto_nombre_archivo || null,
       foto_preview_url: ev.foto_preview_url || null,
       capturedPhotoDataUrl: ev.capturedPhoto?.dataUrl || null,
+      firma_url: ev.firma_url || null,
+      firma_sharepoint_url: ev.firma_sharepoint_url || null,
+      firma_nombre_archivo: ev.firma_nombre_archivo || null,
+      firma_preview_url: ev.firma_preview_url || null,
+      tiene_firma_digital: Boolean(ev.tiene_firma_digital),
+      capturedFirmaDataUrl: ev.capturedFirmaDataUrl || null,
       firma_digital_base64: ev.firma_digital_base64 || null,
       firma_receptor_aclaracion: ev.firma_receptor_aclaracion || '',
       firma_receptor_dni: ev.firma_receptor_dni || ''
@@ -146,6 +178,18 @@ function hydrateSavedState(savedDraft, fallbackState) {
         foto_nombre_archivo: ev.foto_nombre_archivo || null,
         foto_preview_url: ev.foto_preview_url || null,
         capturedPhoto: ev.capturedPhotoDataUrl ? { dataUrl: ev.capturedPhotoDataUrl } : null,
+        firma_url: ev.firma_url || null,
+        firma_sharepoint_url: ev.firma_sharepoint_url || null,
+        firma_nombre_archivo: ev.firma_nombre_archivo || null,
+        firma_preview_url: ev.firma_preview_url || null,
+        tiene_firma_digital: Boolean(
+          ev.tiene_firma_digital ||
+            ev.capturedFirmaDataUrl ||
+            ev.firma_preview_url ||
+            ev.firma_url ||
+            ev.firma_digital_base64
+        ),
+        capturedFirmaDataUrl: ev.capturedFirmaDataUrl || null,
         firma_digital_base64: ev.firma_digital_base64 || null,
         firma_receptor_aclaracion: ev.firma_receptor_aclaracion || '',
         firma_receptor_dni: ev.firma_receptor_dni || ''
@@ -167,6 +211,12 @@ function hydrateSavedState(savedDraft, fallbackState) {
           foto_nombre_archivo: c.foto_nombre_archivo || null,
           foto_preview_url: c.foto_preview_url || null,
           capturedPhoto: c.capturedPhotoDataUrl ? { dataUrl: c.capturedPhotoDataUrl } : null,
+          firma_url: c.firma_url || null,
+          firma_sharepoint_url: c.firma_sharepoint_url || null,
+          firma_nombre_archivo: c.firma_nombre_archivo || null,
+          firma_preview_url: c.firma_preview_url || null,
+          tiene_firma_digital: Boolean(c.tiene_firma_digital || c.firma_digital_base64 || c.firma_url),
+          capturedFirmaDataUrl: c.capturedFirmaDataUrl || null,
           firma_digital_base64: c.firma_digital_base64 || null,
           firma_receptor_aclaracion: c.firma_receptor_aclaracion || '',
           firma_receptor_dni: c.firma_receptor_dni || ''
@@ -304,7 +354,14 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
     const hasPhoto = Boolean(
       ev.capturedPhoto?.dataUrl || ev.foto_preview_url || ev.foto_sharepoint_url || ev.foto_url
     );
-    const hasSig = Boolean(ev.firma_digital_base64);
+    const hasSig = Boolean(
+      ev.capturedFirmaDataUrl ||
+        ev.firma_preview_url ||
+        ev.firma_url ||
+        ev.firma_sharepoint_url ||
+        ev.firma_digital_base64 ||
+        ev.tiene_firma_digital
+    );
     const hasDni = DNI_REGEX.test(String(ev.firma_receptor_dni || '').trim());
     return (
       (!rules.requirePhoto || hasPhoto) &&
@@ -324,7 +381,14 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
     const hasPhoto = Boolean(
       ev.capturedPhoto?.dataUrl || ev.foto_preview_url || ev.foto_sharepoint_url || ev.foto_url
     );
-    const hasSig = Boolean(ev.firma_digital_base64);
+    const hasSig = Boolean(
+      ev.capturedFirmaDataUrl ||
+        ev.firma_preview_url ||
+        ev.firma_url ||
+        ev.firma_sharepoint_url ||
+        ev.firma_digital_base64 ||
+        ev.tiene_firma_digital
+    );
     const hasDni = DNI_REGEX.test(String(ev.firma_receptor_dni || '').trim());
 
     if (rules.requirePhoto && !hasPhoto) missingRequirements.push(`${labelPrefix}Foto del remito`);
@@ -343,6 +407,7 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
     try {
       setSaving(true);
       const serializedEvidencias = [];
+      let uploadConnectivityLost = false;
 
       for (let idx = 0; idx < formState.evidencias.length; idx += 1) {
         const ev = formState.evidencias[idx];
@@ -350,34 +415,88 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
         let fotoSharepointUrl = ev.foto_sharepoint_url || null;
         let fotoNombreArchivo = ev.foto_nombre_archivo || null;
 
+        let firmaUrl = ev.firma_url || null;
+        let firmaSharepointUrl = ev.firma_sharepoint_url || null;
+        let firmaNombreArchivo = ev.firma_nombre_archivo || null;
+
+        const photoDataUrl = ev.capturedPhoto?.dataUrl || null;
         const photoFile =
           ev.capturedPhoto?.file ||
-          (ev.capturedPhoto?.dataUrl
-            ? dataUrlToFile(ev.capturedPhoto.dataUrl, `remito_${remito.id}_ev${idx + 1}.jpg`)
-            : null);
+          (photoDataUrl ? dataUrlToFile(photoDataUrl, `remito_${remito.id}_ev${idx + 1}.jpg`) : null);
 
-        if (photoFile && navigator.onLine) {
-          const formData = new FormData();
-          formData.append('foto', photoFile);
-          formData.append('remito_id', remito.id);
-          formData.append('comprobante', remito.finne_Comprobante || '');
-          formData.append('ejemplar', `EV_${idx + 1}`);
+        const firmaDataUrl = ev.capturedFirmaDataUrl || null;
+        const firmaFile = firmaDataUrl
+          ? dataUrlToFile(firmaDataUrl, `remito_${remito.id}_firma${idx + 1}.png`)
+          : null;
 
-          const uploadRes = await uploadFotoRemito(formData);
-          if (uploadRes && uploadRes.ok && uploadRes.foto) {
-            fotoUrl = uploadRes.foto.url;
-            fotoNombreArchivo = uploadRes.foto.fileName;
-            fotoSharepointUrl = uploadRes.foto.sharepointUrl;
+        if (navigator.onLine && !uploadConnectivityLost && (photoFile || firmaFile)) {
+          const tasks = [];
+          if (photoFile) {
+            const fdFoto = new FormData();
+            fdFoto.append('foto', photoFile);
+            fdFoto.append('remito_id', remito.id);
+            fdFoto.append('comprobante', remito.finne_Comprobante || '');
+            fdFoto.append('ejemplar', `EV_${idx + 1}`);
+            fdFoto.append('tipo', 'foto');
+            tasks.push(
+              uploadFotoRemito(fdFoto).then((uploadRes) => {
+                if (uploadRes && uploadRes.ok && uploadRes.foto) {
+                  fotoUrl = uploadRes.foto.url;
+                  fotoNombreArchivo = uploadRes.foto.fileName;
+                  fotoSharepointUrl = uploadRes.foto.sharepointUrl;
+                }
+              })
+            );
+          }
+
+          if (firmaFile) {
+            const fdFirma = new FormData();
+            fdFirma.append('foto', firmaFile);
+            fdFirma.append('remito_id', remito.id);
+            fdFirma.append('comprobante', remito.finne_Comprobante || '');
+            fdFirma.append('ejemplar', `EV_${idx + 1}`);
+            fdFirma.append('tipo', 'firma');
+            tasks.push(
+              uploadFotoRemito(fdFirma).then((uploadRes) => {
+                if (uploadRes && uploadRes.ok && uploadRes.foto) {
+                  firmaUrl = uploadRes.foto.url;
+                  firmaNombreArchivo = uploadRes.foto.fileName;
+                  firmaSharepointUrl = uploadRes.foto.sharepointUrl;
+                }
+              })
+            );
+          }
+
+          try {
+            await Promise.all(tasks);
+          } catch (uploadErr) {
+            if (isConnectivityError(uploadErr)) {
+              uploadConnectivityLost = true;
+            } else {
+              throw uploadErr;
+            }
           }
         }
+
+        const hasRemoteOrLocalFirma = Boolean(firmaUrl || firmaSharepointUrl || firmaNombreArchivo);
 
         serializedEvidencias.push({
           index: idx + 1,
           foto_url: fotoUrl,
           foto_sharepoint_url: fotoSharepointUrl,
           foto_nombre_archivo: fotoNombreArchivo,
-          foto_preview_base64: ev.capturedPhoto?.dataUrl || null,
-          firma_digital_base64: ev.firma_digital_base64 || null,
+          foto_preview_base64: photoDataUrl || null,
+          pendingPhotoDataUrl: !fotoUrl && photoDataUrl ? photoDataUrl : undefined,
+          firma_url: firmaUrl,
+          firma_sharepoint_url: firmaSharepointUrl,
+          firma_nombre_archivo: firmaNombreArchivo,
+          tiene_firma_digital: Boolean(
+            hasRemoteOrLocalFirma || firmaDataUrl || ev.firma_digital_base64 || ev.tiene_firma_digital
+          ),
+          firma_digital_base64: hasRemoteOrLocalFirma
+            ? null
+            : firmaDataUrl || ev.firma_digital_base64 || null,
+          pendingFirmaDataUrl: !firmaUrl && firmaDataUrl ? firmaDataUrl : undefined,
           firma_receptor_aclaracion: String(ev.firma_receptor_aclaracion || '').trim() || null,
           firma_receptor_dni: String(ev.firma_receptor_dni || '').trim() || null,
           observaciones: idx === 0 ? formState.observaciones || '' : ''
@@ -393,17 +512,24 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
             ? 'FIRMADO_CLIENTE'
             : 'FIRMADO_INTERMEDIARIO';
 
+      const shouldQueueOffline = !navigator.onLine || uploadConnectivityLost;
       const firstEv = serializedEvidencias[0];
+
+      const onlineEvidencias = serializedEvidencias.map(({ pendingPhotoDataUrl, pendingFirmaDataUrl, ...rest }) => rest);
       const payload = {
         firmado_cliente: firmadoCliente,
         firmado_intermediario: firmadoInterm,
         no_firmado: false,
         observaciones: formState.observaciones || '',
-        evidencias: serializedEvidencias,
+        evidencias: shouldQueueOffline ? serializedEvidencias : onlineEvidencias,
         foto_url: firstEv.foto_url || null,
         foto_sharepoint_url: firstEv.foto_sharepoint_url || null,
         foto_nombre_archivo: firstEv.foto_nombre_archivo || null,
         foto_preview_base64: firstEv.foto_preview_base64 || null,
+        firma_url: firstEv.firma_url || null,
+        firma_sharepoint_url: firstEv.firma_sharepoint_url || null,
+        firma_nombre_archivo: firstEv.firma_nombre_archivo || null,
+        tiene_firma_digital: Boolean(firstEv.tiene_firma_digital),
         firma_digital_base64: firstEv.firma_digital_base64 || null,
         firma_receptor_aclaracion: firstEv.firma_receptor_aclaracion || null,
         firma_receptor_dni: firstEv.firma_receptor_dni || null,
@@ -411,18 +537,40 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
         estado_firma: estadoConsolidado,
         id_etapa: remito.id_etapa || null,
         comprobante: remito.finne_Comprobante || null,
-        sincronizado_offline: !navigator.onLine ? 1 : 0
+        sincronizado_offline: shouldQueueOffline ? 1 : 0
       };
 
-      const cachedEvidencias = serializedEvidencias.map((sev, idx) => {
+      const cachedEvidencias = onlineEvidencias.map((sev, idx) => {
         const srcEv = formState.evidencias[idx];
         return {
           ...sev,
-          foto_preview_url: srcEv?.capturedPhoto?.dataUrl || srcEv?.foto_preview_url || sev.foto_url || null
+          foto_preview_url: srcEv?.capturedPhoto?.dataUrl || srcEv?.foto_preview_url || sev.foto_url || null,
+          firma_preview_url:
+            srcEv?.capturedFirmaDataUrl || srcEv?.firma_preview_url || sev.firma_url || sev.firma_digital_base64 || null
         };
       });
 
-      if (navigator.onLine) {
+      const queueItemAndCache = async () => {
+        await queuePendingControl({
+          op_type: 'remito',
+          remito_id: remito.id,
+          comprobante: remito.finne_Comprobante,
+          ...payload,
+          evidencias: serializedEvidencias,
+          sincronizado_offline: 1
+        });
+        await upsertCachedRemito({
+          ...remito,
+          ...payload,
+          evidencias: cachedEvidencias,
+          foto_preview_url: cachedEvidencias[0]?.foto_preview_url || null,
+          firma_preview_url: cachedEvidencias[0]?.firma_preview_url || null,
+          fecha_control: new Date().toISOString()
+        });
+        await refreshPendingCount();
+      };
+
+      if (!shouldQueueOffline) {
         try {
           await submitControlRemito(remito.id, payload);
           await upsertCachedRemito({
@@ -430,27 +578,15 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
             ...payload,
             evidencias: cachedEvidencias,
             foto_preview_url: cachedEvidencias[0]?.foto_preview_url || null,
+            firma_preview_url: cachedEvidencias[0]?.firma_preview_url || null,
             fecha_control: new Date().toISOString()
           });
         } catch (netErr) {
           if (!isConnectivityError(netErr)) throw netErr;
-          await queuePendingControl({
-            op_type: 'remito',
-            remito_id: remito.id,
-            comprobante: remito.finne_Comprobante,
-            ...payload,
-            sincronizado_offline: 1
-          });
-          await refreshPendingCount();
+          await queueItemAndCache();
         }
       } else {
-        await queuePendingControl({
-          op_type: 'remito',
-          remito_id: remito.id,
-          comprobante: remito.finne_Comprobante,
-          ...payload
-        });
-        await refreshPendingCount();
+        await queueItemAndCache();
       }
 
       if (user?.email && hojaRuta?.Transaccionid) {
@@ -619,13 +755,44 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
                   requireSignature={rules.requireSignature}
                   requireDni={rules.requireDni}
                   emptyLabel="Tocar para firmar"
-                  signatureDataUrl={ev.firma_digital_base64 || null}
+                  signatureDataUrl={
+                    ev.capturedFirmaDataUrl ||
+                    ev.firma_preview_url ||
+                    ev.firma_url ||
+                    ev.firma_digital_base64 ||
+                    null
+                  }
                   aclaracion={ev.firma_receptor_aclaracion || ''}
                   dni={ev.firma_receptor_dni || ''}
-                  onConfirm={(sigData) => updateEvidencia(ev.localId, sigData)}
+                  onConfirm={(sigData) => {
+                    if (sigData.signatureChanged) {
+                      updateEvidencia(ev.localId, {
+                        capturedFirmaDataUrl: sigData.firma_digital_base64 || null,
+                        firma_digital_base64: sigData.firma_digital_base64 || null,
+                        firma_url: null,
+                        firma_sharepoint_url: null,
+                        firma_nombre_archivo: null,
+                        firma_preview_url: null,
+                        tiene_firma_digital: Boolean(sigData.firma_digital_base64),
+                        firma_receptor_aclaracion: sigData.firma_receptor_aclaracion,
+                        firma_receptor_dni: sigData.firma_receptor_dni
+                      });
+                    } else {
+                      updateEvidencia(ev.localId, {
+                        firma_receptor_aclaracion: sigData.firma_receptor_aclaracion,
+                        firma_receptor_dni: sigData.firma_receptor_dni
+                      });
+                    }
+                  }}
                   onClear={() =>
                     updateEvidencia(ev.localId, {
+                      capturedFirmaDataUrl: null,
                       firma_digital_base64: null,
+                      firma_url: null,
+                      firma_sharepoint_url: null,
+                      firma_nombre_archivo: null,
+                      firma_preview_url: null,
+                      tiene_firma_digital: false,
                       firma_receptor_aclaracion: '',
                       firma_receptor_dni: ''
                     })

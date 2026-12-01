@@ -4,12 +4,14 @@ import { msalConfig, loginRequest } from './msalConfig';
 import {
   fetchCurrentUser,
   fetchUsersList,
+  uploadFotoRemito,
   syncOfflineBatch,
   saveEntregasHojaRuta,
   saveDevolucionesHojaRuta,
   saveCajonesHojaRuta
 } from '../services/api';
 import { getPendingControls, clearPendingControls } from '../services/offlineStorage';
+import { syncPendingOfflineQueue } from '../services/offlineSync';
 import { clearAllDrafts } from '../services/draftStorage';
 
 const AuthContext = createContext(null);
@@ -75,54 +77,22 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
-  // Función para sincronizar la cola offline unificada con el backend
+  // Función para sincronizar la cola offline unificada con el backend (incluyendo subida diferida a SharePoint)
   const triggerSyncOffline = useCallback(async () => {
     if (!navigator.onLine || syncingRef.current) return;
     try {
       syncingRef.current = true;
       setSyncing(true);
-      const pending = await getPendingControls();
-      if (pending.length === 0) {
-        setPendingSyncCount(0);
-        return;
-      }
-
-      console.log(`[Sync] Sincronizando ${pending.length} operaciones offline...`);
-
-      const remitoItems = pending.filter(p => !p.op_type || p.op_type === 'remito');
-      const otherItems = pending.filter(p => p.op_type && p.op_type !== 'remito');
-      const syncedIds = [];
-
-      if (remitoItems.length > 0) {
-        try {
-          const response = await syncOfflineBatch(remitoItems);
-          if (response && response.ok) {
-            remitoItems.forEach(item => syncedIds.push(item.queue_id));
-          }
-        } catch (err) {
-          console.error('[Sync] Error sincronizando remitos offline:', err);
-        }
-      }
-
-      for (const op of otherItems) {
-        try {
-          if (op.op_type === 'entregas') {
-            await saveEntregasHojaRuta(op.transaccionId, op.items, op.lugar || null);
-            syncedIds.push(op.queue_id);
-          } else if (op.op_type === 'devoluciones') {
-            await saveDevolucionesHojaRuta(op.transaccionId, op.clientes, op.lugar || null);
-            syncedIds.push(op.queue_id);
-          } else if (op.op_type === 'cajones') {
-            await saveCajonesHojaRuta(op.transaccionId, op.items, op.lugar || null);
-            syncedIds.push(op.queue_id);
-          }
-        } catch (opErr) {
-          console.error(`[Sync] Error sincronizando operación ${op.op_type}:`, opErr);
-        }
-      }
-
+      const { syncedIds } = await syncPendingOfflineQueue({
+        getPendingControls,
+        clearPendingControls,
+        uploadFotoRemito,
+        syncOfflineBatch,
+        saveEntregasHojaRuta,
+        saveDevolucionesHojaRuta,
+        saveCajonesHojaRuta
+      });
       if (syncedIds.length > 0) {
-        await clearPendingControls(syncedIds);
         console.log(`✔ [Sync] ${syncedIds.length} operaciones offline sincronizadas con éxito.`);
       }
       await refreshPendingCount();

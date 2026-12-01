@@ -98,7 +98,11 @@ export default function RemitoCard({ remito, onSelect }) {
               <Camera size={14} /> Foto
             </span>
           )}
-          {remito.firma_digital_base64 && (
+          {(remito.tiene_firma_digital ||
+            remito.firma_preview_url ||
+            remito.firma_sharepoint_url ||
+            remito.firma_url ||
+            remito.firma_digital_base64) && (
             <span style={{ color: '#0284c7', display: 'flex', alignItems: 'center', gap: '3px', fontWeight: 600 }}>
               <PenTool size={14} /> Firma Digital
             </span>
