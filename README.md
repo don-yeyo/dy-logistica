@@ -143,11 +143,12 @@ node server/setup_glog_app.js
 | `REMITO_EJEMPLARES_ESPERADOS_DEFAULT` | Configuración legacy en `APP_REMITO_EJEMPLARES` (`2`) |
 | `REMITO_REQUIRE_PHOTO`, `REMITO_REQUIRE_SIGNATURE`, `REMITO_REQUIRE_DNI` | Validaciones obligatorias en backend para confirmar remitos (`true`/`false`) |
 | `REMITO_MAX_EVIDENCIAS` | Cantidad máxima de pares foto + firma/DNI permitidos por remito (`4`) |
+| `REMITO_STORE_PHOTO_PREVIEW_DB`, `REMITO_PHOTO_PREVIEW_MAX_BYTES`, `REMITO_PHOTO_URL_TTL_SECONDS` | Respaldo optimizado de foto en `APP_REMITO_EJEMPLARES.foto_preview_base64` (`true`), límite en bytes (`600000`) y TTL en segundos (`3600`) de los enlaces HMAC del proxy de imágenes |
 | `REMITOS_LUGAR_DIAS_ATRAS` | Días hacia atrás (`30`) para incluir remitos pendientes de viajes anteriores en el mismo lugar de entrega |
 | `CLIENTES_HABITUALES_DIAS_ATRAS` | Días hacia atrás (`180`) para acotar el selector de clientes en Devoluciones y Cajones a los habituales del chofer en ese destino |
 | `ADMIN_DEFAULT_PAGE_SIZE`, `ADMIN_MAX_PAGE_SIZE` | Tamaño de página por defecto (`15`) y máximo (`100`) en grillas del Gestor de Escritorio |
-| `AZURE_AD_TENANT_ID`, `AZURE_AD_CLIENT_ID`, `AZURE_AD_CLIENT_SECRET` | Credenciales de Microsoft Entra ID |
-| `ENABLE_SHAREPOINT_UPLOAD`, `POWERAUTOMATE_URL`, `SHAREPOINT_FQDN` | Envío de fotos a SharePoint |
+| `AZURE_AD_TENANT_ID`, `AZURE_AD_CLIENT_ID`, `AZURE_AD_CLIENT_SECRET` | Credenciales de Microsoft Entra ID (y descarga vía Microsoft Graph) |
+| `ENABLE_SHAREPOINT_UPLOAD`, `POWERAUTOMATE_URL`, `SHAREPOINT_FQDN`, `POWERAUTOMATE_DOWNLOAD_URL`, `SHAREPOINT_SITE_HOSTNAME`, `SHAREPOINT_SITE_PATH`, `SHAREPOINT_FOLDER_PATH`, `SHAREPOINT_ALLOW_INSECURE_TLS` | Envío (`{ filename, imagebase64, use_ia: false }`) y recuperación de fotos desde SharePoint / Power Automate (y TLS local en desarrollo) |
 | `SUGERENCIAS_EMAILS_DESTINO` | Lista de emails destino separados por coma para recibir sugerencias de mejora |
 | `ENABLE_DEVOLUCIONES_EMAIL`, `DEVOLUCIONES_EMAIL_BCC` | Envío automático de comprobante de devolución al cliente (`true`) y copia oculta interna opcional |
 | `ALERTA_SMTP_HOST`, `ALERTA_SMTP_PORT`, `ALERTA_SMTP_USER`, `ALERTA_SMTP_PASSWORD`, `ALERTA_SMTP_NAME`, `ALERTA_SMTP_ENCRYPT` | Servidor SMTP primario para envío de sugerencias y notificaciones internas |
@@ -203,7 +204,7 @@ El proyecto cuenta con pruebas unitarias (**Jest**) para backend y frontend, pru
 * `GET /api/hojas-ruta/:transaccionId/entregas` y `PUT /api/hojas-ruta/:transaccionId/entregas` — Soporta `?lugar=` para listado consolidado por producto (`APP_ENTREGAS_LUGAR`).
 * `GET /api/hojas-ruta/:transaccionId/devoluciones` y `POST /api/hojas-ruta/:transaccionId/devoluciones` — Soporta `?lugar=` para filtrar por lugar de entrega.
 * `GET /api/hojas-ruta/:transaccionId/cajones` y `POST /api/hojas-ruta/:transaccionId/cajones` — Soporta `?lugar=`, incluye **Cajones + Pallets** (`APP_CAJONES_PALLETS`) y catálogo de clientes.
-* `GET /api/remitos/mis-remitos` (soporta `?transaccion_id=&lugar=` incluyendo viajes anteriores pendientes), `GET /api/remitos/buscar`, `PUT /api/remitos/:id/control`, `POST /api/remitos/upload-foto`, `POST /api/remitos/sync-offline`.
+* `GET /api/remitos/mis-remitos` (soporta `?transaccion_id=&lugar=` incluyendo viajes anteriores pendientes), `GET /api/remitos/buscar`, `PUT /api/remitos/:id/control`, `POST /api/remitos/upload-foto`, `GET /api/remitos/evidencias/:evidenciaId/foto` (proxy firmado HMAC+TTL: disco local -> SharePoint/Graph -> preview en BD), `POST /api/remitos/sync-offline`.
 * `POST /api/sugerencias` — Registra la sugerencia en `APP_SUGERENCIAS` y envía el correo hacia `SUGERENCIAS_EMAILS_DESTINO`.
 
 ### Gestor de Escritorio (`/api/admin`, requiere `sysadmin` o `logistica`, paginado server-side con `page` y `page_size`)

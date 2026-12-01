@@ -486,8 +486,7 @@ describe('draftSaver', () => {
                 firmado_intermediario: true,
                 foto_url: '/uploads/ya-subida.jpg',
                 firma_digital_base64: 'data:image/png;base64,BBB',
-                firma_receptor_dni: '30111222',
-                capturedPhotoDataUrl: 'data:image/jpeg;base64,SGVsbG8='
+                firma_receptor_dni: '30111222'
               },
               QUINTUPLICADO: {
                 ejemplar: 'QUINTUPLICADO',
@@ -661,9 +660,58 @@ describe('draftSaver', () => {
       expect.objectContaining({
         firmado_cliente: true,
         evidencias: expect.arrayContaining([
-          expect.objectContaining({ index: 1, foto_url: '/uploads/ev1.jpg', firma_receptor_dni: '30111222' }),
-          expect.objectContaining({ index: 2, foto_url: '/uploads/ev2.jpg', firma_receptor_dni: '28999111' })
+          expect.objectContaining({
+            index: 1,
+            foto_url: '/uploads/ev1.jpg',
+            foto_preview_base64: 'data:image/jpeg;base64,SGVsbG8=',
+            firma_receptor_dni: '30111222'
+          }),
+          expect.objectContaining({
+            index: 2,
+            foto_url: '/uploads/ev2.jpg',
+            foto_preview_base64: 'data:image/jpeg;base64,SGVsbG8=',
+            firma_receptor_dni: '28999111'
+          })
         ])
+      })
+    );
+
+    // Reemplazo de foto cuando ya existía foto_url previa -> vuelve a subir la nueva foto
+    uploadFotoRemito.mockClear();
+    uploadFotoRemito.mockResolvedValueOnce({
+      ok: true,
+      foto: { url: '/uploads/ev1-new.jpg', fileName: 'ev1-new.jpg', sharepointUrl: null }
+    });
+    submitControlRemito.mockResolvedValueOnce({ ok: true });
+
+    await saveDraftSection('remitos', {
+      email,
+      hojaRuta,
+      lugar,
+      draftSection: {
+        byRemitoId: {
+          903: {
+            remitoId: 903,
+            comprobante: 'R-903',
+            firmado_cliente: true,
+            evidencias: [
+              {
+                foto_url: '/uploads/ev1-old.jpg',
+                capturedPhotoDataUrl: 'data:image/jpeg;base64,SGVsbG8=',
+                firma_digital_base64: 'data:s1',
+                firma_receptor_dni: '30111222'
+              }
+            ]
+          }
+        }
+      }
+    });
+    expect(uploadFotoRemito).toHaveBeenCalledTimes(1);
+    expect(submitControlRemito).toHaveBeenCalledWith(
+      903,
+      expect.objectContaining({
+        foto_url: '/uploads/ev1-new.jpg',
+        foto_preview_base64: 'data:image/jpeg;base64,SGVsbG8='
       })
     );
   });

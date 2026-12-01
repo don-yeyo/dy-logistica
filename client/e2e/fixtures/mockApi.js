@@ -136,6 +136,9 @@ export async function installMockApi(page, initialEmail = 'chofer.perez@donyeyo.
             no_firmado: false,
             observaciones: 'Recibido parcial',
             foto_url: '/uploads/prev.jpg',
+            foto_sharepoint_url: 'https://donyeyosa416.sharepoint.com/:i:/r/sites/Administracin/Documentos%20compartidos/Logistica/prev.jpg',
+            foto_nombre_archivo: 'prev.jpg',
+            foto_preview_url: '/api/remitos/evidencias/1/foto?exp=9999999999&sig=mock',
             firma_digital_base64:
               'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
             firma_receptor_dni: '30111222',
@@ -151,6 +154,9 @@ export async function installMockApi(page, initialEmail = 'chofer.perez@donyeyo.
         tiene_firma_cliente: true,
         tiene_firma_intermediario: false,
         foto_url: '/uploads/prev.jpg',
+        foto_sharepoint_url: 'https://donyeyosa416.sharepoint.com/:i:/r/sites/Administracin/Documentos%20compartidos/Logistica/prev.jpg',
+        foto_nombre_archivo: 'prev.jpg',
+        foto_preview_url: '/api/remitos/evidencias/1/foto?exp=9999999999&sig=mock',
         firma_digital_base64:
           'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
         firma_receptor_dni: '30111222',
@@ -365,6 +371,18 @@ export async function installMockApi(page, initialEmail = 'chofer.perez@donyeyo.
       return json(200, { ok: true, remito: found });
     }
 
+    if (/^\/api\/remitos\/evidencias\/\d+\/foto$/.test(pathname) && method === 'GET') {
+      const pngBuffer = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        'base64'
+      );
+      return route.fulfill({
+        status: 200,
+        contentType: 'image/png',
+        body: pngBuffer
+      });
+    }
+
     if (pathname === '/api/remitos/upload-foto' && method === 'POST') {
       state.calls.uploadFotoPost += 1;
       return json(200, {
@@ -404,8 +422,17 @@ export async function installMockApi(page, initialEmail = 'chofer.perez@donyeyo.
         target.ya_registrado = true;
         target.pendiente_ejemplares = false;
         if (Array.isArray(body.evidencias) && body.evidencias.length > 0) {
-          target.evidencias = body.evidencias;
-          target.evidencias_count = body.evidencias.length;
+          target.evidencias = body.evidencias.map((ev, idx) => {
+            const evId = ev.id || idx + 1;
+            const hasFoto = Boolean(ev.foto_url || ev.foto_sharepoint_url || ev.foto_preview_base64);
+            return {
+              ...ev,
+              id: evId,
+              foto_preview_url: hasFoto ? `/api/remitos/evidencias/${evId}/foto?exp=9999999999&sig=mock` : null
+            };
+          });
+          target.evidencias_count = target.evidencias.length;
+          target.foto_preview_url = target.evidencias[0]?.foto_preview_url || null;
         }
         target.foto_url = body.foto_url || target.foto_url || '/uploads/mock.jpg';
         target.firma_digital_base64 = body.firma_digital_base64 || target.firma_digital_base64;

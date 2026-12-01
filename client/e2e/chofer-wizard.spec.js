@@ -170,6 +170,11 @@ test.describe('App Móvil Chofer - Flujo Encadenado por Lugar de Entrega', () =>
 
     await page.getByText('R-0050-007900').click();
     await expect(page.getByText(/Remito ya registrado/i)).toBeVisible();
+    // Verificar que al reabrir un remito ya guardado con foto + URL de SharePoint, la vista previa carga realmente
+    const previewImg = page.locator('img.evidence-tile-img').first();
+    await expect(previewImg).toBeVisible();
+    await expect(previewImg).toHaveAttribute('src', /\/api\/remitos\/evidencias\/\d+\/foto/);
+    await expect.poll(() => previewImg.evaluate((el) => el.complete && el.naturalWidth > 0)).toBe(true);
     await page.getByRole('button', { name: /Firma Distribuidor \/ Intermediario/i }).click();
     await page.getByRole('button', { name: /Confirmar \/ Guardar Remito/i }).click();
     await expect(page.getByText('¿Actualizar remito registrado?')).toBeVisible();

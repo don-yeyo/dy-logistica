@@ -9,14 +9,19 @@ jest.mock('../services/sharepointService', () => ({
     success: true,
     isRemote: true,
     url: 'https://donyeyo.sharepoint.com/FOTO_TEST.jpg'
+  }),
+  downloadFromSharePoint: jest.fn().mockResolvedValue({
+    ok: false,
+    error: 'No configurado en mock'
   })
 }));
 
 const fs = require('fs');
 const request = require('supertest');
 const { pool, withAuditConnection } = require('../config/db');
+const SharePointService = require('../services/sharepointService');
 const app = require('../app');
-const { uploadFoto } = require('../controllers/remitosController');
+const { uploadFoto, signFotoUrl } = require('../controllers/remitosController');
 
 const CHOFER_USER = {
   id: 3,
@@ -677,5 +682,242 @@ describe('RemitosController - ramas extendidas', () => {
 
     if (prevMax === undefined) delete process.env.REMITO_MAX_EVIDENCIAS;
     else process.env.REMITO_MAX_EVIDENCIAS = prevMax;
+  });
+
+  test('GET /api/remitos/evidencias/:evidenciaId/foto valida HMAC y resuelve local -> SharePoint -> BD', async () => {
+    const { uploadsDir } = require('../middlewares/uploadMiddleware');
+
+    // Firma inválida o expirada -> 403
+    const badSig = await request(app).get('/api/remitos/evidencias/15/foto?exp=9999999999&sig=invalida');
+    expect(badSig.status).toBe(403);
+
+    const expired = await request(app).get('/api/remitos/evidencias/15/foto?exp=1000&sig=abc');
+    expect(expired.status).toBe(403);
+
+    const signedPath = signFotoUrl(15);
+    expect(signedPath).toMatch(/^\/api\/remitos\/evidencias\/15\/foto\?exp=\d+&sig=[a-f0-9]+$/);
+
+    // Evidencia inexistente -> 404
+    pool.query.mockResolvedValueOnce([[]]);
+    const notFound = await request(app).get(signedPath);
+    expect(notFound.status).toBe(404);
+
+    // 1. Sirve desde disco local en uploadsDir -> 200
+    const existsSpy = jest.spyOn(fs, 'existsSync').mockReturnValue(true);
+    const readSpy = jest.spyOn(fs, 'readFileSync').mockReturnValue(Buffer.from('local-jpeg-bytes'));
+    pool.query.mockResolvedValueOnce([
+      [
+        {
+          id: 15,
+          foto_url: '/uploads/test_local.jpg',
+          foto_sharepoint_url: null,
+          foto_nombre_archivo: 'test_local.jpg',
+          foto_preview_base64: null
+        }
+      ]
+    ]);
+    const localRes = await request(app).get(signedPath);
+    expect(localRes.status).toBe(200);
+    expect(localRes.headers['content-type']).toContain('image/jpeg');
+    expect(localRes.body).toEqual(Buffer.from('local-jpeg-bytes'));
+    expect(existsSpy).toHaveBeenCalledWith(expect.stringContaining(uploadsDir));
+
+    existsSpy.mockRestore();
+    readSpy.mockRestore();
+
+    // 2. No está en disco -> descarga desde SharePoint -> 200
+    const existsFalseSpy = jest.spyOn(fs, 'existsSync').mockReturnValue(false);
+    SharePointService.downloadFromSharePoint.mockResolvedValueOnce({
+      ok: true,
+      buffer: Buffer.from('sp-png-bytes'),
+      contentType: 'image/png',
+      source: 'graph'
+    });
+    pool.query.mockResolvedValueOnce([
+      [
+        {
+          id: 15,
+          foto_url: '/uploads/missing.png',
+          foto_sharepoint_url: 'https://donyeyo.sharepoint.com/sites/Adm/Log/missing.png',
+          foto_nombre_archivo: 'missing.png',
+          foto_preview_base64: null
+        }
+      ]
+    ]);
+    const spRes = await request(app).get(signedPath);
+    expect(spRes.status).toBe(200);
+    expect(spRes.headers['content-type']).toContain('image/png');
+    expect(spRes.body).toEqual(Buffer.from('sp-png-bytes'));
+
+    // 3. SharePoint falla -> fallback a foto_preview_base64 en BD -> 200
+    SharePointService.downloadFromSharePoint.mockResolvedValueOnce({ ok: false, error: '401' });
+    const rawPreview = Buffer.from('preview-jpg-data').toString('base64');
+    pool.query.mockResolvedValueOnce([
+      [
+        {
+          id: 15,
+          foto_url: '/uploads/missing2.jpg',
+          foto_sharepoint_url: null,
+          foto_nombre_archivo: 'missing2.jpg',
+          foto_preview_base64: `data:image/jpeg;base64,${rawPreview}`
+        }
+      ]
+    ]);
+    const dbRes = await request(app).get(signedPath);
+    expect(dbRes.status).toBe(200);
+    expect(dbRes.headers['content-type']).toContain('image/jpeg');
+    expect(dbRes.body).toEqual(Buffer.from('preview-jpg-data'));
+
+    // 4. Ninguna fuente disponible -> 404
+    pool.query.mockResolvedValueOnce([
+      [
+        {
+          id: 15,
+          foto_url: null,
+          foto_sharepoint_url: null,
+          foto_nombre_archivo: null,
+          foto_preview_base64: null
+        }
+      ]
+    ]);
+    const missAll = await request(app).get(signedPath);
+    expect(missAll.status).toBe(404);
+    existsFalseSpy.mockRestore();
+
+    // 5. Error en BD -> 500
+    pool.query.mockRejectedValueOnce(new Error('DB down'));
+    const dbErr = await request(app).get(signedPath);
+    expect(dbErr.status).toBe(500);
+  });
+
+  test('saveControl sanitiza foto_preview_base64, lee archivo local de respaldo y uploadFoto reporta sharepointWarning', async () => {
+    const prevMaxBytes = process.env.REMITO_PHOTO_PREVIEW_MAX_BYTES;
+    const prevSpEnabled = process.env.ENABLE_SHAREPOINT_UPLOAD;
+    process.env.REMITO_PHOTO_PREVIEW_MAX_BYTES = '10000';
+    process.env.ENABLE_SHAREPOINT_UPLOAD = 'true';
+
+    const existsSpy = jest.spyOn(fs, 'existsSync').mockReturnValue(true);
+    const readSpy = jest
+      .spyOn(fs, 'readFileSync')
+      .mockImplementationOnce(() => {
+        throw new Error('EACCES');
+      })
+      .mockReturnValue(Buffer.from('local-bytes'));
+
+    const connSave = {
+      beginTransaction: jest.fn(),
+      rollback: jest.fn(),
+      commit: jest.fn(),
+      query: jest.fn(async (sql) => {
+        if (sql.includes('FROM REMITO WHERE')) return [[{ Id_transaccion_remito: 780, Numeroremito: 'R-780' }]];
+        if (sql.includes('FROM HOJA_RUTA_ITEM_REMITO')) return [[]];
+        return [{ affectedRows: 1 }];
+      })
+    };
+    withAuditConnection.mockImplementation(async (_u, fn) => fn(connSave));
+    pool.query.mockResolvedValueOnce([[CHOFER_USER]]);
+
+    const okRes = await request(app)
+      .put('/api/remitos/780/control')
+      .set('x-user-email', CHOFER_USER.email)
+      .send({
+        firmado_cliente: true,
+        evidencias: [
+          {
+            foto_url: '/uploads/ev1.jpg',
+            foto_preview_base64: 'not-a-valid-data-url',
+            firma_digital_base64: 'data:sig',
+            firma_receptor_dni: '30111222'
+          },
+          {
+            foto_url: '/uploads/ev2.png',
+            foto_nombre_archivo: 'ev2.png',
+            foto_preview_base64: `data:image/jpeg;base64,${'A'.repeat(12000)}`,
+            firma_digital_base64: 'data:sig2',
+            firma_receptor_dni: '30111223'
+          },
+          {
+            foto_url: '/uploads/ev3.webp',
+            foto_preview_base64: 'data:image/jpeg;base64,SGVsbG8=',
+            firma_digital_base64: 'data:sig3',
+            firma_receptor_dni: '30111224'
+          }
+        ]
+      });
+    expect(okRes.status).toBe(200);
+    existsSpy.mockRestore();
+    readSpy.mockRestore();
+
+    // uploadFoto cuando SharePoint falla pero guarda copia local -> incluye sharepointWarning
+    jest.spyOn(fs, 'renameSync').mockImplementation(() => {});
+    SharePointService.uploadToSharePoint.mockResolvedValueOnce({
+      success: false,
+      isRemote: false,
+      url: '/uploads/FOTO_TEST.jpg',
+      error: 'TLS error'
+    });
+    const jsonMock = jest.fn();
+    await uploadFoto(
+      {
+        user: CHOFER_USER,
+        file: { path: '/tmp/u.jpg', originalname: 'foto.jpg', size: 2048 },
+        body: { remito_id: 780, comprobante: 'R-780', ejemplar: 'EV_1' }
+      },
+      { status: jest.fn(() => ({ json: jsonMock })), json: jsonMock }
+    );
+    expect(jsonMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ok: true,
+        foto: expect.objectContaining({
+          sharepointUploaded: false,
+          sharepointWarning: 'TLS error'
+        })
+      })
+    );
+
+    if (prevMaxBytes === undefined) delete process.env.REMITO_PHOTO_PREVIEW_MAX_BYTES;
+    else process.env.REMITO_PHOTO_PREVIEW_MAX_BYTES = prevMaxBytes;
+    if (prevSpEnabled === undefined) delete process.env.ENABLE_SHAREPOINT_UPLOAD;
+    else process.env.ENABLE_SHAREPOINT_UPLOAD = prevSpEnabled;
+  });
+
+  test('fetchEjemplaresMap tolera ausencia de columna foto_preview_base64 (ER_BAD_FIELD_ERROR) y buscar expone foto_preview_url', async () => {
+    const errCol = new Error("Unknown column 'foto_preview_base64'");
+    errCol.code = 'ER_BAD_FIELD_ERROR';
+
+    pool.query
+      .mockResolvedValueOnce([[CHOFER_USER]])
+      .mockResolvedValueOnce([[{ Id_transaccion_remito: 779, Numeroremito: 'R-779', Fecha: '2026-12-01' }]])
+      .mockRejectedValueOnce(errCol)
+      .mockResolvedValueOnce([
+        [
+          {
+            id: 22,
+            id_transaccion_remito: 779,
+            ejemplar: 'ORIGINAL',
+            firmado_cliente: 1,
+            firmado_intermediario: 0,
+            no_firmado: 0,
+            foto_url: '/uploads/f779.jpg'
+          }
+        ]
+      ]);
+
+    const res = await request(app)
+      .get('/api/remitos/buscar?q=779')
+      .set('x-user-email', CHOFER_USER.email);
+    expect(res.status).toBe(200);
+    expect(res.body.remito.foto_preview_url).toMatch(/^\/api\/remitos\/evidencias\/22\/foto\?exp=/);
+    expect(res.body.remito.evidencias[0].foto_preview_url).toBe(res.body.remito.foto_preview_url);
+
+    // Otro error DB en fetchEjemplaresMap -> 500
+    pool.query
+      .mockResolvedValueOnce([[CHOFER_USER]])
+      .mockResolvedValueOnce([[{ Id_transaccion_remito: 779, Numeroremito: 'R-779', Fecha: '2026-12-01' }]])
+      .mockRejectedValueOnce(new Error('Connection lost'));
+    const errRes = await request(app)
+      .get('/api/remitos/buscar?q=779')
+      .set('x-user-email', CHOFER_USER.email);
+    expect(errRes.status).toBe(500);
   });
 });
