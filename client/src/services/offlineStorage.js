@@ -182,6 +182,17 @@ export async function getCachedRemitos() {
   }
 }
 
+export async function upsertCachedRemito(remito) {
+  if (!remito || !remito.id) return;
+  try {
+    const db = await initOfflineDB();
+    const existing = await db.get('remitos_cache', remito.id);
+    await db.put('remitos_cache', existing ? { ...existing, ...remito } : remito);
+  } catch (error) {
+    console.warn('[OfflineDB] Error al actualizar remito en caché:', error);
+  }
+}
+
 export async function searchCachedRemitoByCode(code) {
   try {
     const all = await getCachedRemitos();

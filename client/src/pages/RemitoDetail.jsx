@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { submitControlRemito, uploadFotoRemito } from '../services/api';
-import { queuePendingControl } from '../services/offlineStorage';
+import { queuePendingControl, upsertCachedRemito } from '../services/offlineStorage';
 import { getHojaRutaDraft, patchRemitoItemDraft } from '../services/draftStorage';
 import { dataUrlToFile, isConnectivityError } from '../services/draftSaver';
 import { getRemitoValidationRules } from '../config/remitosConfig';
@@ -40,6 +40,7 @@ function createEmptyEvidencia(idx = 0) {
     foto_url: null,
     foto_sharepoint_url: null,
     foto_nombre_archivo: null,
+    foto_preview_url: null,
     capturedPhoto: null,
     firma_digital_base64: null,
     firma_receptor_aclaracion: '',
@@ -73,6 +74,7 @@ function buildInitialState(remito) {
       foto_url: e.foto_url || null,
       foto_sharepoint_url: e.foto_sharepoint_url || null,
       foto_nombre_archivo: e.foto_nombre_archivo || null,
+      foto_preview_url: e.foto_preview_url || (idx === 0 ? remito.foto_preview_url || null : null),
       capturedPhoto: null,
       firma_digital_base64: e.firma_digital_base64 || null,
       firma_receptor_aclaracion: e.firma_receptor_aclaracion || '',
@@ -81,6 +83,7 @@ function buildInitialState(remito) {
   } else if (
     remito.foto_url ||
     remito.foto_sharepoint_url ||
+    remito.foto_preview_url ||
     remito.firma_digital_base64 ||
     remito.firma_receptor_dni ||
     remito.firma_receptor_aclaracion
@@ -91,6 +94,7 @@ function buildInitialState(remito) {
         foto_url: remito.foto_url || null,
         foto_sharepoint_url: remito.foto_sharepoint_url || null,
         foto_nombre_archivo: remito.foto_nombre_archivo || null,
+        foto_preview_url: remito.foto_preview_url || null,
         capturedPhoto: null,
         firma_digital_base64: remito.firma_digital_base64 || null,
         firma_receptor_aclaracion: remito.firma_receptor_aclaracion || '',
@@ -118,6 +122,7 @@ function serializeStateSnapshot(state) {
       foto_url: ev.foto_url || null,
       foto_sharepoint_url: ev.foto_sharepoint_url || null,
       foto_nombre_archivo: ev.foto_nombre_archivo || null,
+      foto_preview_url: ev.foto_preview_url || null,
       capturedPhotoDataUrl: ev.capturedPhoto?.dataUrl || null,
       firma_digital_base64: ev.firma_digital_base64 || null,
       firma_receptor_aclaracion: ev.firma_receptor_aclaracion || '',
@@ -139,6 +144,7 @@ function hydrateSavedState(savedDraft, fallbackState) {
         foto_url: ev.foto_url || null,
         foto_sharepoint_url: ev.foto_sharepoint_url || null,
         foto_nombre_archivo: ev.foto_nombre_archivo || null,
+        foto_preview_url: ev.foto_preview_url || null,
         capturedPhoto: ev.capturedPhotoDataUrl ? { dataUrl: ev.capturedPhotoDataUrl } : null,
         firma_digital_base64: ev.firma_digital_base64 || null,
         firma_receptor_aclaracion: ev.firma_receptor_aclaracion || '',
@@ -159,6 +165,7 @@ function hydrateSavedState(savedDraft, fallbackState) {
           foto_url: c.foto_url || null,
           foto_sharepoint_url: c.foto_sharepoint_url || null,
           foto_nombre_archivo: c.foto_nombre_archivo || null,
+          foto_preview_url: c.foto_preview_url || null,
           capturedPhoto: c.capturedPhotoDataUrl ? { dataUrl: c.capturedPhotoDataUrl } : null,
           firma_digital_base64: c.firma_digital_base64 || null,
           firma_receptor_aclaracion: c.firma_receptor_aclaracion || '',
@@ -294,7 +301,9 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
   );
 
   const isEvidenciaComplete = (ev) => {
-    const hasPhoto = Boolean(ev.capturedPhoto?.dataUrl || ev.foto_sharepoint_url || ev.foto_url);
+    const hasPhoto = Boolean(
+      ev.capturedPhoto?.dataUrl || ev.foto_preview_url || ev.foto_sharepoint_url || ev.foto_url
+    );
     const hasSig = Boolean(ev.firma_digital_base64);
     const hasDni = DNI_REGEX.test(String(ev.firma_receptor_dni || '').trim());
     return (
@@ -312,7 +321,9 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
 
   formState.evidencias.forEach((ev, idx) => {
     const labelPrefix = formState.evidencias.length > 1 ? `Evidencia #${idx + 1}: ` : '';
-    const hasPhoto = Boolean(ev.capturedPhoto?.dataUrl || ev.foto_sharepoint_url || ev.foto_url);
+    const hasPhoto = Boolean(
+      ev.capturedPhoto?.dataUrl || ev.foto_preview_url || ev.foto_sharepoint_url || ev.foto_url
+    );
     const hasSig = Boolean(ev.firma_digital_base64);
     const hasDni = DNI_REGEX.test(String(ev.firma_receptor_dni || '').trim());
 
@@ -365,6 +376,7 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
           foto_url: fotoUrl,
           foto_sharepoint_url: fotoSharepointUrl,
           foto_nombre_archivo: fotoNombreArchivo,
+          foto_preview_base64: ev.capturedPhoto?.dataUrl || null,
           firma_digital_base64: ev.firma_digital_base64 || null,
           firma_receptor_aclaracion: String(ev.firma_receptor_aclaracion || '').trim() || null,
           firma_receptor_dni: String(ev.firma_receptor_dni || '').trim() || null,
@@ -391,6 +403,7 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
         foto_url: firstEv.foto_url || null,
         foto_sharepoint_url: firstEv.foto_sharepoint_url || null,
         foto_nombre_archivo: firstEv.foto_nombre_archivo || null,
+        foto_preview_base64: firstEv.foto_preview_base64 || null,
         firma_digital_base64: firstEv.firma_digital_base64 || null,
         firma_receptor_aclaracion: firstEv.firma_receptor_aclaracion || null,
         firma_receptor_dni: firstEv.firma_receptor_dni || null,
@@ -401,9 +414,24 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
         sincronizado_offline: !navigator.onLine ? 1 : 0
       };
 
+      const cachedEvidencias = serializedEvidencias.map((sev, idx) => {
+        const srcEv = formState.evidencias[idx];
+        return {
+          ...sev,
+          foto_preview_url: srcEv?.capturedPhoto?.dataUrl || srcEv?.foto_preview_url || sev.foto_url || null
+        };
+      });
+
       if (navigator.onLine) {
         try {
           await submitControlRemito(remito.id, payload);
+          await upsertCachedRemito({
+            ...remito,
+            ...payload,
+            evidencias: cachedEvidencias,
+            foto_preview_url: cachedEvidencias[0]?.foto_preview_url || null,
+            fecha_control: new Date().toISOString()
+          });
         } catch (netErr) {
           if (!isConnectivityError(netErr)) throw netErr;
           await queuePendingControl({
@@ -566,10 +594,11 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
                   emptyLabel="Tocar para tomar una foto"
                   initialPhotoUrl={
                     ev.capturedPhoto?.dataUrl ||
-                    ev.foto_sharepoint_url ||
+                    ev.foto_preview_url ||
                     ev.foto_url ||
                     null
                   }
+                  fallbackPhotoUrl={ev.foto_url && ev.foto_preview_url ? ev.foto_url : null}
                   onPhotoCaptured={(photoData) =>
                     updateEvidencia(ev.localId, { capturedPhoto: photoData })
                   }
@@ -578,7 +607,8 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
                       capturedPhoto: null,
                       foto_url: null,
                       foto_sharepoint_url: null,
-                      foto_nombre_archivo: null
+                      foto_nombre_archivo: null,
+                      foto_preview_url: null
                     })
                   }
                 />

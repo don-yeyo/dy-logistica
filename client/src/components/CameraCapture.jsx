@@ -5,6 +5,7 @@ import AlertModal from './AlertModal';
 
 export default function CameraCapture({
   initialPhotoUrl,
+  fallbackPhotoUrl = null,
   onPhotoCaptured,
   onPhotoRemoved,
   required = false,
@@ -15,11 +16,15 @@ export default function CameraCapture({
   const fileInputRef = useRef(null);
   const [compressing, setCompressing] = useState(false);
   const [previewUrl, setPreviewUrl] = useState(initialPhotoUrl || null);
+  const [imgLoadError, setImgLoadError] = useState(false);
+  const [triedFallback, setTriedFallback] = useState(false);
   const [stats, setStats] = useState(null);
   const [errorMessage, setErrorMessage] = useState(null);
 
   useEffect(() => {
     setPreviewUrl(initialPhotoUrl || null);
+    setImgLoadError(false);
+    setTriedFallback(false);
     if (!initialPhotoUrl) {
       setStats(null);
     }
@@ -34,6 +39,8 @@ export default function CameraCapture({
       const result = await compressImage(file, { quality: 0.70 });
 
       setPreviewUrl(result.dataUrl);
+      setImgLoadError(false);
+      setTriedFallback(false);
       setStats({
         originalSizeKb: result.originalSizeKb,
         compressedSizeKb: result.compressedSizeKb,
@@ -66,10 +73,21 @@ export default function CameraCapture({
   const handleRemove = (e) => {
     if (e) e.stopPropagation();
     setPreviewUrl(null);
+    setImgLoadError(false);
+    setTriedFallback(false);
     setStats(null);
     if (onPhotoRemoved) {
       onPhotoRemoved();
     }
+  };
+
+  const handleImgError = () => {
+    if (fallbackPhotoUrl && !triedFallback && previewUrl !== fallbackPhotoUrl) {
+      setTriedFallback(true);
+      setPreviewUrl(fallbackPhotoUrl);
+      return;
+    }
+    setImgLoadError(true);
   };
 
   return (
@@ -98,7 +116,32 @@ export default function CameraCapture({
               }
             }}
           >
-            <img src={previewUrl} alt="Foto del remito" className="evidence-tile-img" />
+            {imgLoadError ? (
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  padding: '12px',
+                  textAlign: 'center',
+                  color: '#e2e8f0'
+                }}
+              >
+                <Camera size={24} />
+                <span style={{ fontSize: '0.78rem', fontWeight: 700, lineHeight: 1.3 }}>
+                  Foto guardada (vista previa no disponible · tocar para reemplazar)
+                </span>
+              </div>
+            ) : (
+              <img
+                src={previewUrl}
+                alt="Foto del remito"
+                className="evidence-tile-img"
+                onError={handleImgError}
+              />
+            )}
             <div className="evidence-tile-actions">
               <button
                 type="button"

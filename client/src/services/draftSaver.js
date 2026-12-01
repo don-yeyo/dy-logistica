@@ -443,6 +443,7 @@ export async function saveDraftSection(
           foto_url: ev.foto_url || null,
           foto_sharepoint_url: ev.foto_sharepoint_url || null,
           foto_nombre_archivo: ev.foto_nombre_archivo || null,
+          foto_preview_url: ev.foto_preview_url || null,
           capturedPhotoDataUrl: ev.capturedPhotoDataUrl || null,
           firma_digital_base64: ev.firma_digital_base64 || null,
           firma_receptor_aclaracion: ev.firma_receptor_aclaracion || '',
@@ -475,7 +476,9 @@ export async function saveDraftSection(
         }
 
         if (!ej.no_firmado) {
-          const hasPhoto = Boolean(ej.foto_url || ej.foto_sharepoint_url || ej.capturedPhotoDataUrl);
+          const hasPhoto = Boolean(
+            ej.foto_url || ej.foto_sharepoint_url || ej.foto_preview_url || ej.capturedPhotoDataUrl
+          );
           if (rules.requirePhoto && !hasPhoto) {
             throw new Error(
               `En Remitos (${labelRemito}), ${prefix}la fotografía del remito físico es obligatoria.`
@@ -509,7 +512,7 @@ export async function saveDraftSection(
         let fotoSharepointUrl = ej.foto_sharepoint_url || null;
         let fotoNombreArchivo = ej.foto_nombre_archivo || null;
 
-        if (navigator.onLine && ej.capturedPhotoDataUrl && !fotoUrl) {
+        if (navigator.onLine && ej.capturedPhotoDataUrl) {
           try {
             const fileObj = dataUrlToFile(
               ej.capturedPhotoDataUrl,
@@ -547,6 +550,7 @@ export async function saveDraftSection(
           foto_url: fotoUrl,
           foto_sharepoint_url: fotoSharepointUrl,
           foto_nombre_archivo: fotoNombreArchivo,
+          foto_preview_base64: ej.capturedPhotoDataUrl || null,
           firma_digital_base64: useLegacySig
             ? legacySig.firma_digital_base64
             : ej.firma_digital_base64 || null,
@@ -580,11 +584,13 @@ export async function saveDraftSection(
         foto_url: firstItem.foto_url || null,
         foto_sharepoint_url: firstItem.foto_sharepoint_url || null,
         foto_nombre_archivo: firstItem.foto_nombre_archivo || null,
+        foto_preview_base64: firstItem.foto_preview_base64 || null,
         evidencias: serializedEjemplares.map((e, idx) => ({
           index: idx + 1,
           foto_url: e.foto_url,
           foto_sharepoint_url: e.foto_sharepoint_url,
           foto_nombre_archivo: e.foto_nombre_archivo,
+          foto_preview_base64: e.foto_preview_base64 || null,
           firma_digital_base64: e.firma_digital_base64,
           firma_receptor_aclaracion: e.firma_receptor_aclaracion,
           firma_receptor_dni: e.firma_receptor_dni,
