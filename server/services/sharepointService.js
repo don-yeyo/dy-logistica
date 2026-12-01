@@ -167,18 +167,19 @@ function extractBufferFromDownloadPayload(data, fallbackContentType) {
  */
 class SharePointService {
   /**
-   * Genera el nombre de archivo estandarizado para la foto capturada por el chofer.
+   * Genera el nombre de archivo estandarizado para fotos o firmas capturadas por el chofer.
    * @param {string} codigoChofer - Código de chofer o legajo (ej. "32355")
    * @param {string} comprobante - Número de remito/comprobante (ej. "R-0050-00487512")
    * @param {string} ext - Extensión del archivo (por defecto ".jpg")
+   * @param {string} prefix - Prefijo identificador ("FOTO_CAM_CHOFER" o "FIRMA_CHOFER")
    */
-  static generateFileName(codigoChofer, comprobante, ext = '.jpg') {
+  static generateFileName(codigoChofer, comprobante, ext = '.jpg', prefix = 'FOTO_CAM_CHOFER') {
     const cleanComprobante = (comprobante || 'SIN_CBTE').replace(/[^a-zA-Z0-9_-]/g, '_');
     const cleanChofer = (codigoChofer || 'DESCONOCIDO').replace(/[^a-zA-Z0-9_-]/g, '');
+    const cleanPrefix = (prefix || 'FOTO_CAM_CHOFER').replace(/[^a-zA-Z0-9_-]/g, '_');
     const timestamp = new Date().toISOString().replace(/[-:T.]/g, '').slice(0, 14);
 
-    // Identificador claro de que proviene de la cámara del chofer
-    return `FOTO_CAM_CHOFER_${cleanChofer}_${cleanComprobante}_${timestamp}${ext.startsWith('.') ? ext : '.' + ext}`;
+    return `${cleanPrefix}_${cleanChofer}_${cleanComprobante}_${timestamp}${ext.startsWith('.') ? ext : '.' + ext}`;
   }
 
   /**

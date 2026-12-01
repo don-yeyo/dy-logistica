@@ -4,8 +4,9 @@ const remitosController = require('../controllers/remitosController');
 const { authMiddleware, requireRole } = require('../middlewares/authMiddleware');
 const { upload } = require('../middlewares/uploadMiddleware');
 
-// Descarga de fotografía de evidencia con enlace firmado HMAC + TTL (para etiquetas <img> sin header custom)
+// Descarga de fotografía y firma digital con enlaces firmados HMAC + TTL (para etiquetas <img> sin header custom)
 router.get('/evidencias/:evidenciaId/foto', remitosController.getEvidenciaFoto);
+router.get('/evidencias/:evidenciaId/firma', remitosController.getEvidenciaFirma);
 
 // Todas las rutas de remitos en App Mobile son exclusivas del rol chofer
 router.use(authMiddleware, requireRole('chofer'));

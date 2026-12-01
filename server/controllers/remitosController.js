@@ -31,30 +31,50 @@ function getPhotoPreviewConfig() {
   };
 }
 
-function signFotoUrl(evidenciaId) {
+function buildMediaSignPayload(kind, evidenciaId, exp) {
+  return kind === 'firma' ? `firma:${evidenciaId}:${exp}` : `${evidenciaId}:${exp}`;
+}
+
+function signMediaUrl(kind, evidenciaId) {
   const { ttlSeconds } = getPhotoPreviewConfig();
   const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
   const sig = crypto
     .createHmac('sha256', getPhotoSigningSecret())
-    .update(`${evidenciaId}:${exp}`)
+    .update(buildMediaSignPayload(kind, evidenciaId, exp))
     .digest('hex');
-  return `/api/remitos/evidencias/${evidenciaId}/foto?exp=${exp}&sig=${sig}`;
+  return `/api/remitos/evidencias/${evidenciaId}/${kind}?exp=${exp}&sig=${sig}`;
 }
 
-function verifyFotoSignature(evidenciaId, exp, sig) {
+function verifyMediaSignature(kind, evidenciaId, exp, sig) {
   if (!Number.isInteger(evidenciaId) || evidenciaId <= 0) return false;
   const expNum = Number(exp);
   if (!Number.isFinite(expNum) || expNum < Math.floor(Date.now() / 1000)) return false;
 
   const expected = crypto
     .createHmac('sha256', getPhotoSigningSecret())
-    .update(`${evidenciaId}:${exp}`)
+    .update(buildMediaSignPayload(kind, evidenciaId, exp))
     .digest('hex');
 
   const sigBuf = Buffer.from(String(sig || ''), 'utf8');
   const expectedBuf = Buffer.from(expected, 'utf8');
   if (sigBuf.length !== expectedBuf.length) return false;
   return crypto.timingSafeEqual(sigBuf, expectedBuf);
+}
+
+function signFotoUrl(evidenciaId) {
+  return signMediaUrl('foto', evidenciaId);
+}
+
+function verifyFotoSignature(evidenciaId, exp, sig) {
+  return verifyMediaSignature('foto', evidenciaId, exp, sig);
+}
+
+function signFirmaUrl(evidenciaId) {
+  return signMediaUrl('firma', evidenciaId);
+}
+
+function verifyFirmaSignature(evidenciaId, exp, sig) {
+  return verifyMediaSignature('firma', evidenciaId, exp, sig);
 }
 
 function sanitizeFotoPreviewBase64(raw) {
@@ -139,7 +159,10 @@ async function fetchEjemplaresMap(remitoIds = []) {
          foto_sharepoint_url,
          foto_nombre_archivo,
          (foto_preview_base64 IS NOT NULL) AS has_foto_preview,
-         firma_digital_base64,
+         firma_url,
+         firma_sharepoint_url,
+         firma_nombre_archivo,
+         (firma_digital_base64 IS NOT NULL AND firma_digital_base64 <> '') AS has_firma_db,
          firma_receptor_aclaracion,
          firma_receptor_dni,
          fecha_hora
@@ -149,7 +172,11 @@ async function fetchEjemplaresMap(remitoIds = []) {
       cleanIds
     );
   } catch (err) {
-    if (err?.code === 'ER_BAD_FIELD_ERROR' || String(err?.message || '').includes('foto_preview_base64')) {
+    if (
+      err?.code === 'ER_BAD_FIELD_ERROR' ||
+      String(err?.message || '').includes('foto_preview_base64') ||
+      String(err?.message || '').includes('firma_url')
+    ) {
       [rows] = await pool.query(
         `SELECT
            id,
@@ -219,6 +246,15 @@ function mapRemitoRow(row, rawEjemplares = [], options = {}) {
     );
     const fotoPreviewUrl = e.id && hasFotoSource ? signFotoUrl(Number(e.id)) : null;
 
+    const hasFirmaSource = Boolean(
+      e.firma_url ||
+        e.firma_sharepoint_url ||
+        e.firma_nombre_archivo ||
+        e.has_firma_db ||
+        e.firma_digital_base64
+    );
+    const firmaPreviewUrl = e.id && hasFirmaSource ? signFirmaUrl(Number(e.id)) : null;
+
     return {
       id: e.id || null,
       ejemplar: e.ejemplar,
@@ -230,6 +266,11 @@ function mapRemitoRow(row, rawEjemplares = [], options = {}) {
       foto_sharepoint_url: e.foto_sharepoint_url || null,
       foto_nombre_archivo: e.foto_nombre_archivo || null,
       foto_preview_url: fotoPreviewUrl,
+      firma_url: e.firma_url || null,
+      firma_sharepoint_url: e.firma_sharepoint_url || null,
+      firma_nombre_archivo: e.firma_nombre_archivo || null,
+      firma_preview_url: firmaPreviewUrl,
+      tiene_firma_digital: hasFirmaSource,
       firma_digital_base64: e.firma_digital_base64 || null,
       firma_receptor_aclaracion: e.firma_receptor_aclaracion || '',
       firma_receptor_dni: e.firma_receptor_dni || '',
@@ -255,8 +296,11 @@ function mapRemitoRow(row, rawEjemplares = [], options = {}) {
     (e) => e.foto_sharepoint_url || e.foto_url || e.foto_preview_url
   );
   const firstObsEjemplar = ejemplares.find((e) => e.observaciones && e.observaciones.trim());
-  const firstSigRaw = (rawEjemplares || []).find(
-    (e) => e.firma_digital_base64 || e.firma_receptor_aclaracion || e.firma_receptor_dni
+  const firstSigEjemplar = ejemplares.find(
+    (e) =>
+      e.tiene_firma_digital ||
+      e.firma_receptor_aclaracion ||
+      e.firma_receptor_dni
   );
 
   const fotoUrl =
@@ -275,6 +319,11 @@ function mapRemitoRow(row, rawEjemplares = [], options = {}) {
     foto_sharepoint_url: e.foto_sharepoint_url || null,
     foto_nombre_archivo: e.foto_nombre_archivo || null,
     foto_preview_url: e.foto_preview_url || null,
+    firma_url: e.firma_url || null,
+    firma_sharepoint_url: e.firma_sharepoint_url || null,
+    firma_nombre_archivo: e.firma_nombre_archivo || null,
+    firma_preview_url: e.firma_preview_url || null,
+    tiene_firma_digital: Boolean(e.tiene_firma_digital),
     firma_digital_base64: e.firma_digital_base64 || null,
     firma_receptor_aclaracion: e.firma_receptor_aclaracion || '',
     firma_receptor_dni: e.firma_receptor_dni || '',
@@ -313,9 +362,14 @@ function mapRemitoRow(row, rawEjemplares = [], options = {}) {
     foto_sharepoint_url: fotoUrl && String(fotoUrl).startsWith('http') ? fotoUrl : null,
     foto_nombre_archivo: firstFotoEjemplar?.foto_nombre_archivo || null,
     foto_preview_url: firstFotoEjemplar?.foto_preview_url || null,
-    firma_digital_base64: firstSigRaw?.firma_digital_base64 || null,
-    firma_receptor_aclaracion: firstSigRaw?.firma_receptor_aclaracion || '',
-    firma_receptor_dni: firstSigRaw?.firma_receptor_dni || '',
+    firma_url: firstSigEjemplar?.firma_url || null,
+    firma_sharepoint_url: firstSigEjemplar?.firma_sharepoint_url || null,
+    firma_nombre_archivo: firstSigEjemplar?.firma_nombre_archivo || null,
+    firma_preview_url: firstSigEjemplar?.firma_preview_url || null,
+    tiene_firma_digital: Boolean(firstSigEjemplar?.tiene_firma_digital),
+    firma_digital_base64: firstSigEjemplar?.firma_digital_base64 || null,
+    firma_receptor_aclaracion: firstSigEjemplar?.firma_receptor_aclaracion || '',
+    firma_receptor_dni: firstSigEjemplar?.firma_receptor_dni || '',
     fecha_control: ejemplares[0]?.fecha_hora || row.Fecha_hora || null,
     source_db: 'Gestion_Logistica'
   };
@@ -356,6 +410,10 @@ function normalizeIncomingEjemplares(body = {}) {
       foto_sharepoint_url: ev?.foto_sharepoint_url ? String(ev.foto_sharepoint_url) : null,
       foto_nombre_archivo: ev?.foto_nombre_archivo ? String(ev.foto_nombre_archivo) : null,
       foto_preview_base64: sanitizeFotoPreviewBase64(ev?.foto_preview_base64),
+      firma_url: ev?.firma_url ? String(ev.firma_url) : null,
+      firma_sharepoint_url: ev?.firma_sharepoint_url ? String(ev.firma_sharepoint_url) : null,
+      firma_nombre_archivo: ev?.firma_nombre_archivo ? String(ev.firma_nombre_archivo) : null,
+      tiene_firma_digital: Boolean(ev?.tiene_firma_digital || ev?.firma_preview_url),
       firma_digital_base64: ev?.firma_digital_base64 ? String(ev.firma_digital_base64) : null,
       firma_receptor_aclaracion: ev?.firma_receptor_aclaracion
         ? String(ev.firma_receptor_aclaracion).trim()
@@ -375,6 +433,9 @@ function normalizeIncomingEjemplares(body = {}) {
         foto_sharepoint_url: body.foto_sharepoint_url ? String(body.foto_sharepoint_url) : null,
         foto_nombre_archivo: body.foto_nombre_archivo ? String(body.foto_nombre_archivo) : null,
         foto_preview_base64: sanitizeFotoPreviewBase64(body.foto_preview_base64),
+        firma_url: body.firma_url ? String(body.firma_url) : null,
+        firma_sharepoint_url: body.firma_sharepoint_url ? String(body.firma_sharepoint_url) : null,
+        firma_nombre_archivo: body.firma_nombre_archivo ? String(body.firma_nombre_archivo) : null,
         firma_digital_base64: body.firma_digital_base64 ? String(body.firma_digital_base64) : null,
         firma_receptor_aclaracion: body.firma_receptor_aclaracion
           ? String(body.firma_receptor_aclaracion).trim()
@@ -397,6 +458,9 @@ function normalizeIncomingEjemplares(body = {}) {
         foto_sharepoint_url: item.foto_sharepoint_url ? String(item.foto_sharepoint_url) : null,
         foto_nombre_archivo: item.foto_nombre_archivo ? String(item.foto_nombre_archivo) : null,
         foto_preview_base64: sanitizeFotoPreviewBase64(item.foto_preview_base64),
+        firma_url: item.firma_url ? String(item.firma_url) : null,
+        firma_sharepoint_url: item.firma_sharepoint_url ? String(item.firma_sharepoint_url) : null,
+        firma_nombre_archivo: item.firma_nombre_archivo ? String(item.firma_nombre_archivo) : null,
         firma_digital_base64: item.firma_digital_base64 ? String(item.firma_digital_base64) : null,
         firma_receptor_aclaracion: item.firma_receptor_aclaracion
           ? String(item.firma_receptor_aclaracion).trim()
@@ -420,6 +484,9 @@ function normalizeIncomingEjemplares(body = {}) {
         foto_sharepoint_url: body.foto_sharepoint_url ? String(body.foto_sharepoint_url) : null,
         foto_nombre_archivo: body.foto_nombre_archivo ? String(body.foto_nombre_archivo) : null,
         foto_preview_base64: sanitizeFotoPreviewBase64(body.foto_preview_base64),
+        firma_url: body.firma_url ? String(body.firma_url) : null,
+        firma_sharepoint_url: body.firma_sharepoint_url ? String(body.firma_sharepoint_url) : null,
+        firma_nombre_archivo: body.firma_nombre_archivo ? String(body.firma_nombre_archivo) : null,
         firma_digital_base64: body.firma_digital_base64 ? String(body.firma_digital_base64) : null,
         firma_receptor_aclaracion: body.firma_receptor_aclaracion
           ? String(body.firma_receptor_aclaracion).trim()
@@ -469,8 +536,24 @@ function normalizeIncomingEjemplares(body = {}) {
       }
 
       const hasSignature = isEvidenciasPayload
-        ? Boolean(ej.firma_digital_base64)
-        : Boolean(ej.firma_digital_base64 || body.firma_digital_base64);
+        ? Boolean(
+            ej.firma_digital_base64 ||
+              ej.firma_url ||
+              ej.firma_sharepoint_url ||
+              ej.firma_nombre_archivo ||
+              ej.tiene_firma_digital
+          )
+        : Boolean(
+            ej.firma_digital_base64 ||
+              ej.firma_url ||
+              ej.firma_sharepoint_url ||
+              ej.firma_nombre_archivo ||
+              ej.tiene_firma_digital ||
+              body.firma_digital_base64 ||
+              body.firma_url ||
+              body.firma_sharepoint_url ||
+              body.firma_nombre_archivo
+          );
       if (rules.requireSignature && !hasSignature) {
         return { error: `${prefix}Debe registrar la firma digital en pantalla.` };
       }
@@ -816,6 +899,8 @@ async function persistControlInDatabase(remitoId, user, payload, normalizedEjemp
         [remitoId, ...keepKeys]
       );
 
+      const storeSignatureInDb = String(process.env.REMITO_STORE_SIGNATURE_DB ?? 'false').toLowerCase() === 'true';
+
       for (const ej of normalizedEjemplares) {
         const hasAnyFotoRef = Boolean(
           ej.foto_url || ej.foto_sharepoint_url || ej.foto_nombre_archivo || ej.foto_preview_base64
@@ -827,13 +912,20 @@ async function persistControlInDatabase(remitoId, user, payload, normalizedEjemp
           ? ej.foto_preview_base64 || readLocalPhotoAsDataUrl(fallbackLocalName)
           : null;
 
+        const hasFirmaRemoteOrLocal = Boolean(
+          ej.firma_url || ej.firma_sharepoint_url || ej.firma_nombre_archivo
+        );
+        const rawSigBase64 = ej.firma_digital_base64 ?? firma_digital_base64 ?? null;
+        const sigDbToStore = hasFirmaRemoteOrLocal && !storeSignatureInDb ? null : rawSigBase64;
+
         await connection.query(
           `INSERT INTO APP_REMITO_EJEMPLARES
              (id_transaccion_remito, id_etapa, nro_remito, ejemplar, firmado_cliente, firmado_intermediario, no_firmado,
               observaciones, foto_url, foto_sharepoint_url, foto_nombre_archivo, foto_preview_base64,
-              firma_digital_base64, firma_receptor_aclaracion, firma_receptor_dni,
+              firma_digital_base64, firma_url, firma_sharepoint_url, firma_nombre_archivo,
+              firma_receptor_aclaracion, firma_receptor_dni,
               organizacion_id_chofer, usuario_email, fecha_hora)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
            ON DUPLICATE KEY UPDATE
              id_etapa = VALUES(id_etapa),
              nro_remito = VALUES(nro_remito),
@@ -848,7 +940,13 @@ async function persistControlInDatabase(remitoId, user, payload, normalizedEjemp
                WHEN VALUES(foto_url) IS NULL AND VALUES(foto_sharepoint_url) IS NULL AND VALUES(foto_preview_base64) IS NULL THEN NULL
                ELSE COALESCE(VALUES(foto_preview_base64), foto_preview_base64)
              END,
-             firma_digital_base64 = VALUES(firma_digital_base64),
+             firma_digital_base64 = CASE
+               WHEN VALUES(firma_url) IS NOT NULL OR VALUES(firma_sharepoint_url) IS NOT NULL OR VALUES(firma_nombre_archivo) IS NOT NULL THEN VALUES(firma_digital_base64)
+               ELSE COALESCE(VALUES(firma_digital_base64), firma_digital_base64)
+             END,
+             firma_url = VALUES(firma_url),
+             firma_sharepoint_url = VALUES(firma_sharepoint_url),
+             firma_nombre_archivo = VALUES(firma_nombre_archivo),
              firma_receptor_aclaracion = VALUES(firma_receptor_aclaracion),
              firma_receptor_dni = VALUES(firma_receptor_dni),
              organizacion_id_chofer = VALUES(organizacion_id_chofer),
@@ -867,7 +965,10 @@ async function persistControlInDatabase(remitoId, user, payload, normalizedEjemp
             ej.foto_sharepoint_url || null,
             ej.foto_nombre_archivo || null,
             previewToStore || null,
-            ej.firma_digital_base64 ?? firma_digital_base64 ?? null,
+            sigDbToStore || null,
+            ej.firma_url || null,
+            ej.firma_sharepoint_url || null,
+            ej.firma_nombre_archivo || null,
             ej.firma_receptor_aclaracion ?? firma_receptor_aclaracion ?? null,
             ej.firma_receptor_dni ?? firma_receptor_dni ?? null,
             user.organizacion_id || null,
@@ -1017,6 +1118,7 @@ async function uploadFoto(req, res) {
     const remitoId = req.body.remito_id;
     const comprobante = req.body.comprobante;
     const ejemplar = req.body.ejemplar;
+    const mediaType = String(req.body?.tipo || 'foto').trim().toLowerCase() === 'firma' ? 'firma' : 'foto';
 
     if (!file) {
       return res.status(400).json({
@@ -1025,23 +1127,27 @@ async function uploadFoto(req, res) {
       });
     }
 
+    const prefix = mediaType === 'firma' ? 'FIRMA_CHOFER' : 'FOTO_CAM_CHOFER';
+    const defaultExt = mediaType === 'firma' ? '.png' : '.jpg';
     const suffixEj = ejemplar ? `_${String(ejemplar).toLowerCase()}` : '';
     const finalFileName = SharePointService.generateFileName(
       user.codigo_chofer || user.organizacion_id || user.id,
       `${comprobante || (remitoId ? `ID_${remitoId}` : 'SIN_CBTE')}${suffixEj}`,
-      path.extname(file.originalname) || '.jpg'
+      path.extname(file.originalname) || defaultExt,
+      prefix
     );
 
     const oldPath = file.path;
     const newPath = path.join(uploadsDir, finalFileName);
     fs.renameSync(oldPath, newPath);
 
-    console.log(`[Upload] Foto guardada localmente como: ${finalFileName} (Tamaño: ${(file.size / 1024).toFixed(1)} KB)`);
+    console.log(`[Upload] ${mediaType === 'firma' ? 'Firma' : 'Foto'} guardada localmente como: ${finalFileName} (Tamaño: ${(file.size / 1024).toFixed(1)} KB)`);
 
     const spResult = await SharePointService.uploadToSharePoint(newPath, finalFileName, {
       remitoId,
       comprobante,
       ejemplar,
+      tipo: mediaType,
       choferEmail: user.email,
       codigoChofer: user.codigo_chofer
     });
@@ -1057,8 +1163,9 @@ async function uploadFoto(req, res) {
 
     return res.json({
       ok: true,
-      message: 'Fotografía procesada y asociada correctamente.',
+      message: mediaType === 'firma' ? 'Firma digital procesada y asociada correctamente.' : 'Fotografía procesada y asociada correctamente.',
       foto: {
+        tipo: mediaType,
         fileName: finalFileName,
         url: localUrl,
         sharepointUrl,
@@ -1079,28 +1186,29 @@ async function uploadFoto(req, res) {
 }
 
 /**
- * Proxy seguro (firmado HMAC + TTL) para servir la foto de una evidencia al editar remitos.
- * Resuelve en orden: 1) Disco local (/uploads), 2) SharePoint (PA Download / Graph), 3) Preview optimizada en BD.
+ * Helper compartido para servir foto o firma de una evidencia vía enlace firmado HMAC + TTL.
+ * Resuelve en orden: 1) Disco local (/uploads), 2) SharePoint (PA Download / Graph), 3) Respaldo en BD.
  */
-async function getEvidenciaFoto(req, res) {
+async function serveEvidenciaMedia(req, res, kind) {
   try {
     const evidenciaId = Number(req.params.evidenciaId);
     const { exp, sig } = req.query || {};
 
-    if (!verifyFotoSignature(evidenciaId, exp, sig)) {
+    if (!verifyMediaSignature(kind, evidenciaId, exp, sig)) {
       return res.status(403).json({
         ok: false,
         error: 'Enlace de imagen inválido o expirado.'
       });
     }
 
-    const [rows] = await pool.query(
-      `SELECT id, foto_url, foto_sharepoint_url, foto_nombre_archivo, foto_preview_base64
-       FROM APP_REMITO_EJEMPLARES
-       WHERE id = ?
-       LIMIT 1`,
-      [evidenciaId]
-    );
+    const isFirma = kind === 'firma';
+    const sql = isFirma
+      ? `SELECT id, firma_url, firma_sharepoint_url, firma_nombre_archivo, firma_digital_base64
+         FROM APP_REMITO_EJEMPLARES WHERE id = ? LIMIT 1`
+      : `SELECT id, foto_url, foto_sharepoint_url, foto_nombre_archivo, foto_preview_base64
+         FROM APP_REMITO_EJEMPLARES WHERE id = ? LIMIT 1`;
+
+    const [rows] = await pool.query(sql, [evidenciaId]);
 
     if (!rows || rows.length === 0) {
       return res.status(404).json({
@@ -1110,10 +1218,15 @@ async function getEvidenciaFoto(req, res) {
     }
 
     const row = rows[0];
+    const localUrl = isFirma ? row.firma_url : row.foto_url;
+    const spUrl = isFirma ? row.firma_sharepoint_url : row.foto_sharepoint_url;
+    const fileName = isFirma ? row.firma_nombre_archivo : row.foto_nombre_archivo;
+    const dbBase64 = isFirma ? row.firma_digital_base64 : row.foto_preview_base64;
+
     const localFileCandidate =
-      row.foto_nombre_archivo ||
-      (row.foto_url && String(row.foto_url).startsWith('/uploads/')
-        ? path.basename(String(row.foto_url))
+      fileName ||
+      (localUrl && String(localUrl).startsWith('/uploads/')
+        ? path.basename(String(localUrl))
         : null);
 
     // 1. Archivo local en servidor (uploadsDir)
@@ -1133,21 +1246,21 @@ async function getEvidenciaFoto(req, res) {
     }
 
     // 2. Descarga remota desde SharePoint (Power Automate Download / Microsoft Graph)
-    if (row.foto_sharepoint_url || row.foto_nombre_archivo) {
+    if (spUrl || fileName) {
       const spDl = await SharePointService.downloadFromSharePoint({
-        sharepointUrl: row.foto_sharepoint_url,
-        fileName: row.foto_nombre_archivo || localFileCandidate
+        sharepointUrl: spUrl,
+        fileName: fileName || localFileCandidate
       });
       if (spDl?.ok && spDl.buffer) {
-        res.setHeader('Content-Type', spDl.contentType || 'image/jpeg');
+        res.setHeader('Content-Type', spDl.contentType || (isFirma ? 'image/png' : 'image/jpeg'));
         res.setHeader('Cache-Control', 'private, max-age=300');
         return res.status(200).send(spDl.buffer);
       }
     }
 
-    // 3. Respaldo desde vista previa optimizada en BD (serverless / offline)
-    if (row.foto_preview_base64) {
-      const match = String(row.foto_preview_base64).trim().match(/^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i);
+    // 3. Respaldo en BD (registros históricos de firma o fotos con preview en BD)
+    if (dbBase64) {
+      const match = String(dbBase64).trim().match(/^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i);
       if (match) {
         const buf = Buffer.from(match[2], 'base64');
         if (buf.length > 0) {
@@ -1163,12 +1276,20 @@ async function getEvidenciaFoto(req, res) {
       error: 'Imagen no disponible en servidor local, SharePoint ni caché de base de datos.'
     });
   } catch (error) {
-    console.error(`[RemitosController.getEvidenciaFoto] Error: ${error.message}`);
+    console.error(`[RemitosController.${kind === 'firma' ? 'getEvidenciaFirma' : 'getEvidenciaFoto'}] Error: ${error.message}`);
     return res.status(500).json({
       ok: false,
       error: 'Error al recuperar la imagen de evidencia.'
     });
   }
+}
+
+async function getEvidenciaFoto(req, res) {
+  return serveEvidenciaMedia(req, res, 'foto');
+}
+
+async function getEvidenciaFirma(req, res) {
+  return serveEvidenciaMedia(req, res, 'firma');
 }
 
 /**
@@ -1187,6 +1308,7 @@ async function syncOffline(req, res) {
     }
 
     let processedCount = 0;
+    const syncedRemitoIds = [];
     const errors = [];
 
     for (const item of items) {
@@ -1199,6 +1321,7 @@ async function syncOffline(req, res) {
         }
         await persistControlInDatabase(item.remito_id, user, item, parsed.ejemplares);
         processedCount++;
+        syncedRemitoIds.push(item.remito_id);
       } catch (itemErr) {
         errors.push({ remito_id: item.remito_id, error: itemErr.message });
       }
@@ -1208,6 +1331,7 @@ async function syncOffline(req, res) {
       ok: true,
       message: `Sincronización completada: ${processedCount} registros actualizados.`,
       procesados: processedCount,
+      synced_remito_ids: syncedRemitoIds,
       errores: errors
     });
   } catch (error) {
@@ -1226,7 +1350,10 @@ module.exports = {
   saveControl,
   uploadFoto,
   getEvidenciaFoto,
+  getEvidenciaFirma,
   syncOffline,
   signFotoUrl,
-  verifyFotoSignature
+  verifyFotoSignature,
+  signFirmaUrl,
+  verifyFirmaSignature
 };

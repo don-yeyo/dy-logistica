@@ -368,6 +368,9 @@ async function setup() {
       \`foto_nombre_archivo\` VARCHAR(255) DEFAULT NULL,
       \`foto_preview_base64\` MEDIUMTEXT DEFAULT NULL,
       \`firma_digital_base64\` LONGTEXT DEFAULT NULL,
+      \`firma_url\` VARCHAR(500) DEFAULT NULL,
+      \`firma_sharepoint_url\` VARCHAR(500) DEFAULT NULL,
+      \`firma_nombre_archivo\` VARCHAR(255) DEFAULT NULL,
       \`firma_receptor_aclaracion\` VARCHAR(150) DEFAULT NULL,
       \`firma_receptor_dni\` VARCHAR(40) DEFAULT NULL,
       \`organizacion_id_chofer\` INT DEFAULT NULL,
@@ -381,11 +384,18 @@ async function setup() {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
   `);
   const [areCols] = await conn.query('SHOW COLUMNS FROM `APP_REMITO_EJEMPLARES`');
-  if (!areCols.some((c) => c.Field === 'foto_preview_base64')) {
-    await conn.query(
-      'ALTER TABLE `APP_REMITO_EJEMPLARES` ADD COLUMN `foto_preview_base64` MEDIUMTEXT DEFAULT NULL AFTER `foto_nombre_archivo`'
-    );
-    console.log('✔ Columna foto_preview_base64 agregada a APP_REMITO_EJEMPLARES.');
+  const existingAreCols = new Set(areCols.map((c) => c.Field));
+  const missingAreCols = [
+    { name: 'foto_preview_base64', ddl: 'MEDIUMTEXT DEFAULT NULL AFTER `foto_nombre_archivo`' },
+    { name: 'firma_url', ddl: 'VARCHAR(500) DEFAULT NULL AFTER `firma_digital_base64`' },
+    { name: 'firma_sharepoint_url', ddl: 'VARCHAR(500) DEFAULT NULL AFTER `firma_url`' },
+    { name: 'firma_nombre_archivo', ddl: 'VARCHAR(255) DEFAULT NULL AFTER `firma_sharepoint_url`' }
+  ];
+  for (const col of missingAreCols) {
+    if (!existingAreCols.has(col.name)) {
+      await conn.query(`ALTER TABLE \`APP_REMITO_EJEMPLARES\` ADD COLUMN \`${col.name}\` ${col.ddl}`);
+      console.log(`✔ Columna ${col.name} agregada a APP_REMITO_EJEMPLARES.`);
+    }
   }
   console.log('✔ Tabla APP_REMITO_EJEMPLARES lista.');
 
