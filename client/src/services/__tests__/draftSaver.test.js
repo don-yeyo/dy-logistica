@@ -577,4 +577,94 @@ describe('draftSaver', () => {
     expect(r3.ok).toBe(true);
     expect(cacheCajones).toHaveBeenCalled();
   });
+
+  test('remitos soporta múltiples evidencias (subida por cada foto, validaciones por evidencia y límite máximo)', async () => {
+    // Excede límite
+    await expect(
+      saveDraftSection('remitos', {
+        email,
+        hojaRuta,
+        lugar,
+        remitoRules: { maxEvidencias: 2 },
+        draftSection: {
+          byRemitoId: {
+            901: {
+              remitoId: 901,
+              firmado_cliente: true,
+              evidencias: [{}, {}, {}]
+            }
+          }
+        }
+      })
+    ).rejects.toThrow(/máximo de 2/);
+
+    // Evidencia #2 sin foto
+    await expect(
+      saveDraftSection('remitos', {
+        email,
+        hojaRuta,
+        lugar,
+        draftSection: {
+          byRemitoId: {
+            901: {
+              remitoId: 901,
+              firmado_cliente: true,
+              evidencias: [
+                { foto_url: '/u/1.jpg', firma_digital_base64: 'data:s1', firma_receptor_dni: '30111222' },
+                { firma_digital_base64: 'data:s2', firma_receptor_dni: '30222333' }
+              ]
+            }
+          }
+        }
+      })
+    ).rejects.toThrow(/Evidencia #2.*fotografía/i);
+
+    // Guarda 2 evidencias online subiendo las 2 fotos capturadas
+    uploadFotoRemito
+      .mockResolvedValueOnce({ ok: true, foto: { url: '/uploads/ev1.jpg', fileName: 'ev1.jpg', sharepointUrl: null } })
+      .mockResolvedValueOnce({ ok: true, foto: { url: '/uploads/ev2.jpg', fileName: 'ev2.jpg', sharepointUrl: null } });
+    submitControlRemito.mockResolvedValueOnce({ ok: true });
+
+    const resOk = await saveDraftSection('remitos', {
+      email,
+      hojaRuta,
+      lugar,
+      draftSection: {
+        byRemitoId: {
+          902: {
+            remitoId: 902,
+            comprobante: 'R-902',
+            firmado_cliente: true,
+            observaciones: 'Dos fotos y firmas',
+            evidencias: [
+              {
+                capturedPhotoDataUrl: 'data:image/jpeg;base64,SGVsbG8=',
+                firma_digital_base64: 'data:s1',
+                firma_receptor_dni: '30111222',
+                firma_receptor_aclaracion: 'Juan'
+              },
+              {
+                capturedPhotoDataUrl: 'data:image/jpeg;base64,SGVsbG8=',
+                firma_digital_base64: 'data:s2',
+                firma_receptor_dni: '28999111',
+                firma_receptor_aclaracion: 'Pedro'
+              }
+            ]
+          }
+        }
+      }
+    });
+    expect(resOk.ok).toBe(true);
+    expect(uploadFotoRemito).toHaveBeenCalledTimes(2);
+    expect(submitControlRemito).toHaveBeenCalledWith(
+      902,
+      expect.objectContaining({
+        firmado_cliente: true,
+        evidencias: expect.arrayContaining([
+          expect.objectContaining({ index: 1, foto_url: '/uploads/ev1.jpg', firma_receptor_dni: '30111222' }),
+          expect.objectContaining({ index: 2, foto_url: '/uploads/ev2.jpg', firma_receptor_dni: '28999111' })
+        ])
+      })
+    );
+  });
 });

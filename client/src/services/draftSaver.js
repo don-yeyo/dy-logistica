@@ -414,10 +414,12 @@ export async function saveDraftSection(
 
   if (section === 'remitos') {
     const entries = Object.values(draft.byRemitoId || {});
+    const rawMaxEv = parseInt(remitoRules?.maxEvidencias || '4', 10);
     const rules = {
       requirePhoto: remitoRules?.requirePhoto !== false,
       requireSignature: remitoRules?.requireSignature !== false,
-      requireDni: remitoRules?.requireDni !== false
+      requireDni: remitoRules?.requireDni !== false,
+      maxEvidencias: Math.min(Math.max(Number.isInteger(rawMaxEv) ? rawMaxEv : 4, 1), 6)
     };
     const DNI_REGEX = /^\d{6,12}$/;
     let offlineQueued = false;
@@ -426,7 +428,27 @@ export async function saveDraftSection(
       const labelRemito = entry.comprobante || entry.remitoId;
       let orderedEjemplares = [];
 
-      if (entry?.control) {
+      if (Array.isArray(entry?.evidencias)) {
+        if (entry.evidencias.length > rules.maxEvidencias) {
+          throw new Error(
+            `En Remitos (${labelRemito}), se permite un máximo de ${rules.maxEvidencias} evidencias.`
+          );
+        }
+        orderedEjemplares = entry.evidencias.map((ev, idx) => ({
+          ejemplar: EJEMPLAR_ORDER[idx] || 'OTRO',
+          firmado_cliente: Boolean(entry.firmado_cliente),
+          firmado_intermediario: Boolean(entry.firmado_intermediario),
+          no_firmado: Boolean(entry.no_firmado),
+          observaciones: ev.observaciones !== undefined ? ev.observaciones : idx === 0 ? entry.observaciones || '' : '',
+          foto_url: ev.foto_url || null,
+          foto_sharepoint_url: ev.foto_sharepoint_url || null,
+          foto_nombre_archivo: ev.foto_nombre_archivo || null,
+          capturedPhotoDataUrl: ev.capturedPhotoDataUrl || null,
+          firma_digital_base64: ev.firma_digital_base64 || null,
+          firma_receptor_aclaracion: ev.firma_receptor_aclaracion || '',
+          firma_receptor_dni: ev.firma_receptor_dni || ''
+        }));
+      } else if (entry?.control) {
         orderedEjemplares = [{ ejemplar: 'ORIGINAL', ...entry.control }];
       } else {
         const ejMap = entry?.ejemplaresMap || {};
@@ -445,6 +467,7 @@ export async function saveDraftSection(
 
       for (let ejIdx = 0; ejIdx < orderedEjemplares.length; ejIdx += 1) {
         const ej = orderedEjemplares[ejIdx];
+        const prefix = orderedEjemplares.length > 1 ? `Evidencia #${ejIdx + 1}: ` : '';
         if (!ej.no_firmado && !ej.firmado_cliente && !ej.firmado_intermediario) {
           throw new Error(
             `En Remitos (${labelRemito}), debés marcar al menos un firmante (Cliente o Distribuidor / Intermediario).`
@@ -455,7 +478,7 @@ export async function saveDraftSection(
           const hasPhoto = Boolean(ej.foto_url || ej.foto_sharepoint_url || ej.capturedPhotoDataUrl);
           if (rules.requirePhoto && !hasPhoto) {
             throw new Error(
-              `En Remitos (${labelRemito}), la fotografía del remito físico es obligatoria.`
+              `En Remitos (${labelRemito}), ${prefix}la fotografía del remito físico es obligatoria.`
             );
           }
 
@@ -464,7 +487,7 @@ export async function saveDraftSection(
             ej.firma_digital_base64 || (ejIdx === 0 ? legacySig.firma_digital_base64 : null);
           if (rules.requireSignature && !effectiveSig) {
             throw new Error(
-              `En Remitos (${labelRemito}), la firma digital en pantalla es obligatoria.`
+              `En Remitos (${labelRemito}), ${prefix}la firma digital en pantalla es obligatoria.`
             );
           }
 
@@ -473,7 +496,7 @@ export async function saveDraftSection(
           ).trim();
           if (rules.requireDni && !DNI_REGEX.test(effectiveDni)) {
             throw new Error(
-              `En Remitos (${labelRemito}), debés ingresar un DNI numérico válido (6 a 12 dígitos).`
+              `En Remitos (${labelRemito}), ${prefix}debés ingresar un DNI numérico válido (6 a 12 dígitos).`
             );
           }
         }
@@ -490,7 +513,7 @@ export async function saveDraftSection(
           try {
             const fileObj = dataUrlToFile(
               ej.capturedPhotoDataUrl,
-              `remito_${entry.remitoId}.jpg`
+              `remito_${entry.remitoId}_ev${ejIdx + 1}.jpg`
             );
             if (fileObj) {
               const formData = new FormData();
@@ -557,6 +580,16 @@ export async function saveDraftSection(
         foto_url: firstItem.foto_url || null,
         foto_sharepoint_url: firstItem.foto_sharepoint_url || null,
         foto_nombre_archivo: firstItem.foto_nombre_archivo || null,
+        evidencias: serializedEjemplares.map((e, idx) => ({
+          index: idx + 1,
+          foto_url: e.foto_url,
+          foto_sharepoint_url: e.foto_sharepoint_url,
+          foto_nombre_archivo: e.foto_nombre_archivo,
+          firma_digital_base64: e.firma_digital_base64,
+          firma_receptor_aclaracion: e.firma_receptor_aclaracion,
+          firma_receptor_dni: e.firma_receptor_dni,
+          observaciones: e.observaciones
+        })),
         ejemplares: serializedEjemplares,
         ejemplar: firstItem.ejemplar || 'ORIGINAL',
         estado_firma: estadoFirmaConsolidado,

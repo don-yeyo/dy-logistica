@@ -19,10 +19,14 @@ const REMITOS_LUGAR_DIAS_ATRAS = Math.max(
 );
 
 function getRemitoValidationConfig() {
+  const rawMax = parseInt(process.env.REMITO_MAX_EVIDENCIAS || '4', 10);
+  const maxEvidencias = Math.min(Math.max(Number.isInteger(rawMax) ? rawMax : 4, 1), 6);
+
   return {
     requirePhoto: String(process.env.REMITO_REQUIRE_PHOTO ?? 'true').toLowerCase() !== 'false',
     requireSignature: String(process.env.REMITO_REQUIRE_SIGNATURE ?? 'true').toLowerCase() !== 'false',
-    requireDni: String(process.env.REMITO_REQUIRE_DNI ?? 'true').toLowerCase() !== 'false'
+    requireDni: String(process.env.REMITO_REQUIRE_DNI ?? 'true').toLowerCase() !== 'false',
+    maxEvidencias
   };
 }
 
@@ -145,6 +149,20 @@ function mapRemitoRow(row, rawEjemplares = [], options = {}) {
     row.firma_distribuidor_url ||
     null;
 
+  const evidencias = ejemplares.map((e, idx) => ({
+    id: e.id || null,
+    slot: e.ejemplar,
+    index: idx + 1,
+    foto_url: e.foto_url || null,
+    foto_sharepoint_url: e.foto_sharepoint_url || null,
+    foto_nombre_archivo: e.foto_nombre_archivo || null,
+    firma_digital_base64: e.firma_digital_base64 || null,
+    firma_receptor_aclaracion: e.firma_receptor_aclaracion || '',
+    firma_receptor_dni: e.firma_receptor_dni || '',
+    observaciones: e.observaciones || '',
+    fecha_hora: e.fecha_hora || null
+  }));
+
   return {
     id: row.Id_transaccion_remito,
     finne_transaccionID: row.Id_transaccion_remito,
@@ -160,6 +178,8 @@ function mapRemitoRow(row, rawEjemplares = [], options = {}) {
     id_etapa: row.Id_etapa || null,
     ejemplar: ejemplares[0]?.ejemplar || 'ORIGINAL',
     ejemplares,
+    evidencias,
+    evidencias_count: evidencias.length,
     ejemplares_registrados: ejemplaresRegistrados,
     ejemplares_esperados: ejemplaresEsperados,
     pendiente_ejemplares: pendienteEjemplares,
@@ -182,14 +202,46 @@ function mapRemitoRow(row, rawEjemplares = [], options = {}) {
 }
 
 /**
- * Normaliza y valida el control de firma único de un remito (manteniendo
- * retrocompatibilidad con payloads legacy de ejemplares múltiples / cola offline).
+ * Normaliza y valida las evidencias/control de firma de un remito (soporta
+ * múltiples evidencias foto+firma+DNI y retrocompatibilidad con formatos previos).
  */
 function normalizeIncomingEjemplares(body = {}) {
   let list = [];
   const rules = getRemitoValidationConfig();
 
-  if (body.firmado_cliente !== undefined || body.firmado_intermediario !== undefined) {
+  if (Array.isArray(body.evidencias)) {
+    if (body.evidencias.length === 0) {
+      return { error: 'Debe informar al menos una evidencia para el remito.' };
+    }
+    if (body.evidencias.length > rules.maxEvidencias) {
+      return { error: `Se permite un máximo de ${rules.maxEvidencias} evidencias por remito.` };
+    }
+
+    const noFirmado = Boolean(body.no_firmado);
+    const firmadoCliente = noFirmado ? false : Boolean(body.firmado_cliente);
+    const firmadoInterm = noFirmado ? false : Boolean(body.firmado_intermediario);
+
+    list = body.evidencias.map((ev, idx) => ({
+      ejemplar: VALID_EJEMPLARES[idx] || 'OTRO',
+      firmado_cliente: ev?.firmado_cliente !== undefined ? Boolean(ev.firmado_cliente) : firmadoCliente,
+      firmado_intermediario: ev?.firmado_intermediario !== undefined ? Boolean(ev.firmado_intermediario) : firmadoInterm,
+      no_firmado: ev?.no_firmado !== undefined ? Boolean(ev.no_firmado) : noFirmado,
+      observaciones:
+        ev?.observaciones !== undefined
+          ? (ev.observaciones ? String(ev.observaciones) : null)
+          : idx === 0 && body.observaciones
+            ? String(body.observaciones)
+            : null,
+      foto_url: ev?.foto_url ? String(ev.foto_url) : null,
+      foto_sharepoint_url: ev?.foto_sharepoint_url ? String(ev.foto_sharepoint_url) : null,
+      foto_nombre_archivo: ev?.foto_nombre_archivo ? String(ev.foto_nombre_archivo) : null,
+      firma_digital_base64: ev?.firma_digital_base64 ? String(ev.firma_digital_base64) : null,
+      firma_receptor_aclaracion: ev?.firma_receptor_aclaracion
+        ? String(ev.firma_receptor_aclaracion).trim()
+        : null,
+      firma_receptor_dni: ev?.firma_receptor_dni ? String(ev.firma_receptor_dni).trim() : null
+    }));
+  } else if (body.firmado_cliente !== undefined || body.firmado_intermediario !== undefined) {
     const noFirmado = Boolean(body.no_firmado);
     list = [
       {
@@ -259,8 +311,12 @@ function normalizeIncomingEjemplares(body = {}) {
     return { error: 'Debe seleccionar al menos un firmante (Cliente o Distribuidor / Intermediario).' };
   }
 
+  const isEvidenciasPayload = Array.isArray(body.evidencias);
   const seen = new Set();
-  for (const ej of list) {
+  for (let idx = 0; idx < list.length; idx += 1) {
+    const ej = list[idx];
+    const prefix = list.length > 1 ? `En la evidencia #${idx + 1}: ` : '';
+
     if (!VALID_EJEMPLARES.includes(ej.ejemplar)) {
       return { error: `Tipo de ejemplar inválido: "${ej.ejemplar}".` };
     }
@@ -274,19 +330,25 @@ function normalizeIncomingEjemplares(body = {}) {
     }
 
     if (!ej.no_firmado) {
-      const hasPhoto = Boolean(ej.foto_url || ej.foto_sharepoint_url || body.foto_url || body.foto_sharepoint_url);
+      const hasPhoto = isEvidenciasPayload
+        ? Boolean(ej.foto_url || ej.foto_sharepoint_url)
+        : Boolean(ej.foto_url || ej.foto_sharepoint_url || body.foto_url || body.foto_sharepoint_url);
       if (rules.requirePhoto && !hasPhoto) {
-        return { error: 'Debe adjuntar una fotografía legible del remito físico.' };
+        return { error: `${prefix}Debe adjuntar una fotografía legible del remito físico.` };
       }
 
-      const hasSignature = Boolean(ej.firma_digital_base64 || body.firma_digital_base64);
+      const hasSignature = isEvidenciasPayload
+        ? Boolean(ej.firma_digital_base64)
+        : Boolean(ej.firma_digital_base64 || body.firma_digital_base64);
       if (rules.requireSignature && !hasSignature) {
-        return { error: 'Debe registrar la firma digital en pantalla.' };
+        return { error: `${prefix}Debe registrar la firma digital en pantalla.` };
       }
 
-      const rawDni = String(ej.firma_receptor_dni ?? body.firma_receptor_dni ?? '').trim();
+      const rawDni = String(
+        (isEvidenciasPayload ? ej.firma_receptor_dni : (ej.firma_receptor_dni ?? body.firma_receptor_dni)) ?? ''
+      ).trim();
       if (rules.requireDni && !DNI_REGEX.test(rawDni)) {
-        return { error: 'Debe ingresar un DNI numérico válido del firmante (6 a 12 dígitos).' };
+        return { error: `${prefix}Debe ingresar un DNI numérico válido del firmante (6 a 12 dígitos).` };
       }
     }
   }

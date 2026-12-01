@@ -595,4 +595,87 @@ describe('RemitosController - ramas extendidas', () => {
     if (prevDni === undefined) delete process.env.REMITO_REQUIRE_DNI;
     else process.env.REMITO_REQUIRE_DNI = prevDni;
   });
+
+  test('PUT /api/remitos/:id/control soporta múltiples evidencias (hasta REMITO_MAX_EVIDENCIAS)', async () => {
+    const prevMax = process.env.REMITO_MAX_EVIDENCIAS;
+    process.env.REMITO_MAX_EVIDENCIAS = '4';
+
+    // Array vacío -> 400
+    pool.query.mockResolvedValueOnce([[CHOFER_USER]]);
+    expect(
+      (
+        await request(app)
+          .put('/api/remitos/778/control')
+          .set('x-user-email', CHOFER_USER.email)
+          .send({ firmado_cliente: true, evidencias: [] })
+      ).status
+    ).toBe(400);
+
+    // Excede máximo -> 400
+    pool.query.mockResolvedValueOnce([[CHOFER_USER]]);
+    const overMax = await request(app)
+      .put('/api/remitos/778/control')
+      .set('x-user-email', CHOFER_USER.email)
+      .send({
+        firmado_cliente: true,
+        evidencias: [{}, {}, {}, {}, {}]
+      });
+    expect(overMax.status).toBe(400);
+    expect(overMax.body.error).toMatch(/máximo de 4/i);
+
+    // Evidencia #2 sin foto -> 400 con detalle de #2
+    pool.query.mockResolvedValueOnce([[CHOFER_USER]]);
+    const missEv2 = await request(app)
+      .put('/api/remitos/778/control')
+      .set('x-user-email', CHOFER_USER.email)
+      .send({
+        firmado_cliente: true,
+        evidencias: [
+          { foto_url: '/u/1.jpg', firma_digital_base64: 'data:s1', firma_receptor_dni: '30111222' },
+          { firma_digital_base64: 'data:s2', firma_receptor_dni: '30111223' }
+        ]
+      });
+    expect(missEv2.status).toBe(400);
+    expect(missEv2.body.error).toMatch(/evidencia #2/i);
+
+    // 2 evidencias completas -> 200
+    const connEv = {
+      beginTransaction: jest.fn(),
+      rollback: jest.fn(),
+      commit: jest.fn(),
+      query: jest.fn(async (sql) => {
+        if (sql.includes('FROM REMITO WHERE')) return [[{ Id_transaccion_remito: 778, Numeroremito: 'R-778' }]];
+        if (sql.includes('FROM HOJA_RUTA_ITEM_REMITO')) return [[]];
+        return [{ affectedRows: 1 }];
+      })
+    };
+    withAuditConnection.mockImplementation(async (_u, fn) => fn(connEv));
+    pool.query.mockResolvedValueOnce([[CHOFER_USER]]);
+    const okMultiEv = await request(app)
+      .put('/api/remitos/778/control')
+      .set('x-user-email', CHOFER_USER.email)
+      .send({
+        firmado_cliente: true,
+        observaciones: 'Dos fojas',
+        evidencias: [
+          {
+            foto_url: '/u/1.jpg',
+            firma_digital_base64: 'data:s1',
+            firma_receptor_dni: '30111222',
+            firma_receptor_aclaracion: 'Juan'
+          },
+          {
+            foto_url: '/u/2.jpg',
+            firma_digital_base64: 'data:s2',
+            firma_receptor_dni: '28999111',
+            firma_receptor_aclaracion: 'Pedro'
+          }
+        ]
+      });
+    expect(okMultiEv.status).toBe(200);
+    expect(okMultiEv.body.remito.ejemplares).toHaveLength(2);
+
+    if (prevMax === undefined) delete process.env.REMITO_MAX_EVIDENCIAS;
+    else process.env.REMITO_MAX_EVIDENCIAS = prevMax;
+  });
 });
