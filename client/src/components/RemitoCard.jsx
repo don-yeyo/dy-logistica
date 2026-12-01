@@ -108,6 +108,11 @@ export default function RemitoCard({ remito, onSelect }) {
               DNI: {remito.firma_receptor_dni}
             </span>
           )}
+          {(remito.evidencias_count > 1 || (Array.isArray(remito.ejemplares) && remito.ejemplares.length > 1)) && (
+            <span style={{ color: 'var(--dy-blue)', fontSize: '0.76rem', fontWeight: 700 }}>
+              · {remito.evidencias_count || remito.ejemplares.length} evidencias
+            </span>
+          )}
         </div>
         <span style={{ color: 'var(--dy-blue)', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '2px' }}>
           Controlar <ChevronRight size={15} />

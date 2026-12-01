@@ -8,7 +8,9 @@ export default function CameraCapture({
   onPhotoCaptured,
   onPhotoRemoved,
   required = false,
-  buttonLabel = ''
+  buttonLabel = '',
+  variant = 'compact',
+  emptyLabel = 'Tocar para tomar una foto'
 }) {
   const fileInputRef = useRef(null);
   const [compressing, setCompressing] = useState(false);
@@ -61,7 +63,8 @@ export default function CameraCapture({
     }
   };
 
-  const handleRemove = () => {
+  const handleRemove = (e) => {
+    if (e) e.stopPropagation();
     setPreviewUrl(null);
     setStats(null);
     if (onPhotoRemoved) {
@@ -70,7 +73,7 @@ export default function CameraCapture({
   };
 
   return (
-    <div className="photo-module-compact">
+    <div className={variant === 'card' ? 'evidence-slot-wrap' : 'photo-module-compact'}>
       <input
         type="file"
         ref={fileInputRef}
@@ -80,7 +83,73 @@ export default function CameraCapture({
         style={{ display: 'none' }}
       />
 
-      {previewUrl ? (
+      {variant === 'card' ? (
+        previewUrl ? (
+          <div
+            className="evidence-tile evidence-tile-filled"
+            onClick={() => fileInputRef.current?.click()}
+            role="button"
+            tabIndex={0}
+            aria-label="Foto del remito cargada, tocar para reemplazar"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                fileInputRef.current?.click();
+              }
+            }}
+          >
+            <img src={previewUrl} alt="Foto del remito" className="evidence-tile-img" />
+            <div className="evidence-tile-actions">
+              <button
+                type="button"
+                className="evidence-float-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  fileInputRef.current?.click();
+                }}
+                title="Cambiar foto"
+                aria-label="Cambiar foto"
+              >
+                <RefreshCw size={15} />
+              </button>
+              <button
+                type="button"
+                className="evidence-float-btn danger"
+                onClick={handleRemove}
+                title="Eliminar foto"
+                aria-label="Eliminar foto"
+              >
+                <Trash2 size={15} />
+              </button>
+            </div>
+            <div className="evidence-tile-badge">
+              <CheckCircle2 size={13} />
+              <span>Foto adjunta{stats ? ` · ${stats.compressedSizeKb} KB` : ''}</span>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="evidence-tile evidence-tile-empty"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={compressing}
+          >
+            {compressing ? (
+              <>
+                <RefreshCw size={28} className="spin" />
+                <span className="evidence-empty-title">Optimizando foto...</span>
+              </>
+            ) : (
+              <>
+                <div className="evidence-empty-icon">
+                  <Camera size={28} />
+                </div>
+                <span className="evidence-empty-title">{emptyLabel}</span>
+              </>
+            )}
+          </button>
+        )
+      ) : previewUrl ? (
         <div className="photo-attached-strip">
           <img src={previewUrl} alt="Foto" className="photo-thumb-compact" />
           <div className="photo-attached-info">

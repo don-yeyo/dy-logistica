@@ -3,8 +3,8 @@ import { createPortal } from 'react-dom';
 import { PenTool, Eraser, Check, X, Trash2 } from 'lucide-react';
 
 /**
- * Componente táctil de Firma Digital del Receptor (Sección 4.2.4).
- * Muestra una barra compacta en pantalla y abre un lienzo cómodo en modal para firmar con el dedo.
+ * Componente táctil de Firma Digital del Receptor + DNI y Aclaración.
+ * Abre un lienzo cómodo casi a pantalla completa e integra DNI / Aclaración con placeholders limpios.
  */
 export default function SignaturePad({
   signatureDataUrl,
@@ -12,13 +12,17 @@ export default function SignaturePad({
   dni = '',
   ejemplarLabel = '',
   required = false,
+  requireSignature = true,
+  requireDni = true,
+  variant = 'compact',
+  emptyLabel = 'Tocar para firmar',
   onConfirm,
   onClear
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [localAclaracion, setLocalAclaracion] = useState(aclaracion);
   const [localDni, setLocalDni] = useState(dni);
-  const [hasStroke, setHasStroke] = useState(false);
+  const [hasStroke, setHasStroke] = useState(Boolean(signatureDataUrl));
 
   const canvasRef = useRef(null);
   const isDrawingRef = useRef(false);
@@ -35,18 +39,20 @@ export default function SignaturePad({
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 2.8;
+    ctx.lineWidth = 3.2;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    setHasStroke(false);
 
     if (signatureDataUrl) {
+      setHasStroke(true);
       const img = new Image();
       img.onload = () => {
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
         setHasStroke(true);
       };
       img.src = signatureDataUrl;
+    } else {
+      setHasStroke(false);
     }
   }, [isOpen, signatureDataUrl]);
 
@@ -98,24 +104,98 @@ export default function SignaturePad({
   };
 
   const handleSaveSignature = () => {
-    if (!canvasRef.current || !hasStroke) {
-      setIsOpen(false);
-      return;
-    }
-    const dataUrl = canvasRef.current.toDataURL('image/png');
+    const cleanAclaracion = localAclaracion.trim();
+    const cleanDni = localDni.trim();
+    const dataUrl = hasStroke && canvasRef.current ? canvasRef.current.toDataURL('image/png') : null;
+
     if (onConfirm) {
       onConfirm({
         firma_digital_base64: dataUrl,
-        firma_receptor_aclaracion: localAclaracion.trim(),
-        firma_receptor_dni: localDni.trim()
+        firma_receptor_aclaracion: cleanAclaracion,
+        firma_receptor_dni: cleanDni
       });
     }
     setIsOpen(false);
   };
 
+  const handleClearAll = (e) => {
+    if (e) e.stopPropagation();
+    if (onClear) onClear();
+  };
+
+  const effectiveRequireSig = requireSignature !== undefined ? requireSignature : required;
+  const hasCardData = Boolean(signatureDataUrl || dni || aclaracion);
+
   return (
-    <div className="signature-module-compact">
-      {signatureDataUrl ? (
+    <div className={variant === 'card' ? 'evidence-slot-wrap' : 'signature-module-compact'}>
+      {variant === 'card' ? (
+        hasCardData ? (
+          <div
+            className="evidence-tile evidence-tile-sig-filled"
+            onClick={() => setIsOpen(true)}
+            role="button"
+            tabIndex={0}
+            aria-label="Firma cargada, tocar para editar firma y DNI"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setIsOpen(true);
+              }
+            }}
+          >
+            {signatureDataUrl ? (
+              <img src={signatureDataUrl} alt="Firma digital" className="evidence-sig-img" />
+            ) : (
+              <div className="evidence-sig-missing-stroke">
+                <PenTool size={22} />
+                <span>Tocar para dibujar firma</span>
+              </div>
+            )}
+
+            <div className="evidence-tile-actions">
+              <button
+                type="button"
+                className="evidence-float-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsOpen(true);
+                }}
+                title="Editar firma y datos"
+                aria-label="Editar firma y datos"
+              >
+                <PenTool size={15} />
+              </button>
+              <button
+                type="button"
+                className="evidence-float-btn danger"
+                onClick={handleClearAll}
+                title="Borrar firma"
+                aria-label="Borrar firma"
+              >
+                <Trash2 size={15} />
+              </button>
+            </div>
+
+            <div className="evidence-sig-meta-strip">
+              <span className="evidence-sig-dni">
+                {dni ? `DNI ${dni}` : requireDni ? 'Falta DNI' : 'Sin DNI'}
+              </span>
+              {aclaracion && <span className="evidence-sig-acl">· {aclaracion}</span>}
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="evidence-tile evidence-tile-empty"
+            onClick={() => setIsOpen(true)}
+          >
+            <div className="evidence-empty-icon">
+              <PenTool size={28} />
+            </div>
+            <span className="evidence-empty-title">{emptyLabel}</span>
+          </button>
+        )
+      ) : signatureDataUrl ? (
         <div className="photo-attached-strip">
           <img
             src={signatureDataUrl}
@@ -141,7 +221,7 @@ export default function SignaturePad({
           <button
             type="button"
             className="photo-delete-btn"
-            onClick={onClear}
+            onClick={handleClearAll}
             title="Borrar firma"
           >
             <Trash2 size={14} />
@@ -155,41 +235,44 @@ export default function SignaturePad({
         >
           <PenTool size={16} />
           <span>
-            Registrar Firma Digital{ejemplarLabel ? ` · ${ejemplarLabel}` : required ? ' (Obligatorio)' : ''}
+            Registrar Firma Digital{ejemplarLabel ? ` · ${ejemplarLabel}` : effectiveRequireSig ? ' (Obligatorio)' : ''}
           </span>
         </button>
       )}
 
       {isOpen && typeof document !== 'undefined' && createPortal(
-        <div className="modal-overlay" onClick={() => setIsOpen(false)}>
+        <div className="signature-fullscreen-overlay" onClick={() => setIsOpen(false)}>
           <div
-            className="modal-card glass"
-            style={{ maxWidth: '460px', textAlign: 'left', alignItems: 'stretch', padding: '18px' }}
+            className="signature-fullscreen-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Firma digital del firmante"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="modal-header-row">
+            <div className="signature-fullscreen-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <PenTool size={18} style={{ color: 'var(--dy-blue)' }} />
                 <h3 style={{ margin: 0, fontSize: '1rem', color: 'var(--text)' }}>
-                  Firma Digital del Receptor{ejemplarLabel ? ` · ${ejemplarLabel}` : ''}
+                  Firma y Datos del Firmante
                 </h3>
               </div>
               <button
                 type="button"
                 className="mode-toggle"
-                style={{ width: 32, height: 32 }}
+                style={{ width: 34, height: 34 }}
                 onClick={() => setIsOpen(false)}
+                aria-label="Cerrar firma"
               >
-                <X size={16} />
+                <X size={18} />
               </button>
             </div>
 
-            <div className="signature-canvas-box">
+            <div className="signature-fullscreen-canvas-wrap">
               <canvas
                 ref={canvasRef}
-                width={420}
-                height={190}
-                className="signature-canvas"
+                width={720}
+                height={420}
+                className="signature-canvas signature-canvas-full"
                 onMouseDown={startDraw}
                 onMouseMove={moveDraw}
                 onMouseUp={endDraw}
@@ -203,31 +286,31 @@ export default function SignaturePad({
               )}
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 120px', gap: '8px' }}>
-              <input
-                type="text"
-                className="login-input"
-                style={{ paddingLeft: 10, height: 40, fontSize: '0.84rem' }}
-                placeholder="Aclaración / Receptor"
-                value={localAclaracion}
-                onChange={(e) => setLocalAclaracion(e.target.value)}
-              />
+            <div className="signature-fullscreen-inputs">
               <input
                 type="text"
                 inputMode="numeric"
-                className="login-input"
-                style={{ paddingLeft: 10, height: 40, fontSize: '0.84rem' }}
-                placeholder={required ? 'DNI * (solo números)' : 'DNI'}
+                aria-label="DNI del firmante"
+                className="login-input signature-input-field"
+                placeholder={requireDni ? 'DNI del firmante * (solo números)' : 'DNI del firmante (opcional)'}
                 value={localDni}
                 onChange={(e) => setLocalDni(e.target.value.replace(/\D/g, '').slice(0, 12))}
               />
+              <input
+                type="text"
+                aria-label="Aclaración del firmante"
+                className="login-input signature-input-field"
+                placeholder="Aclaración / Nombre y apellido (opcional)"
+                value={localAclaracion}
+                onChange={(e) => setLocalAclaracion(e.target.value)}
+              />
             </div>
 
-            <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
+            <div className="signature-fullscreen-footer">
               <button
                 type="button"
                 className="drawer-action-btn"
-                style={{ width: 'auto', flex: '0 0 auto', justifyContent: 'center' }}
+                style={{ width: 'auto', flex: '0 0 auto', justifyContent: 'center', padding: '0 14px', minHeight: 46 }}
                 onClick={handleResetCanvas}
               >
                 <Eraser size={16} />
@@ -237,7 +320,7 @@ export default function SignaturePad({
               <button
                 type="button"
                 className="btn-login-primary"
-                style={{ minHeight: 44 }}
+                style={{ flex: 1, minHeight: 46 }}
                 onClick={handleSaveSignature}
               >
                 <Check size={18} />

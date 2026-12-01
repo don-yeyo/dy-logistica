@@ -20,7 +20,8 @@ import {
   AlertTriangle,
   Info,
   RefreshCw,
-  UserCheck
+  Plus,
+  Trash2
 } from 'lucide-react';
 
 const DNI_REGEX = /^\d{6,12}$/;
@@ -33,86 +34,141 @@ const ESTADO_LABELS = {
   NO_FIRMADO: 'Sin firma'
 };
 
-function buildInitialControl(remito) {
-  const firstEj = Array.isArray(remito.ejemplares) && remito.ejemplares.length > 0 ? remito.ejemplares[0] : null;
+function createEmptyEvidencia(idx = 0) {
+  return {
+    localId: `ev-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+    foto_url: null,
+    foto_sharepoint_url: null,
+    foto_nombre_archivo: null,
+    capturedPhoto: null,
+    firma_digital_base64: null,
+    firma_receptor_aclaracion: '',
+    firma_receptor_dni: ''
+  };
+}
+
+function buildInitialState(remito) {
+  const rawList =
+    Array.isArray(remito.evidencias) && remito.evidencias.length > 0
+      ? remito.evidencias
+      : Array.isArray(remito.ejemplares) && remito.ejemplares.length > 0
+        ? remito.ejemplares
+        : null;
+
   const anyCliente =
     Boolean(remito.tiene_firma_cliente) ||
     remito.estado_firma === 'FIRMADO_CLIENTE' ||
     remito.estado_firma === 'FIRMADO_AMBOS' ||
-    Boolean(firstEj?.firmado_cliente);
+    Boolean(rawList?.some((e) => e.firmado_cliente));
   const anyInterm =
     Boolean(remito.tiene_firma_intermediario) ||
     remito.estado_firma === 'FIRMADO_INTERMEDIARIO' ||
     remito.estado_firma === 'FIRMADO_AMBOS' ||
-    Boolean(firstEj?.firmado_intermediario);
+    Boolean(rawList?.some((e) => e.firmado_intermediario));
+
+  let evidencias;
+  if (rawList && rawList.length > 0) {
+    evidencias = rawList.map((e, idx) => ({
+      localId: `init-${idx}-${e.id || idx}`,
+      foto_url: e.foto_url || null,
+      foto_sharepoint_url: e.foto_sharepoint_url || null,
+      foto_nombre_archivo: e.foto_nombre_archivo || null,
+      capturedPhoto: null,
+      firma_digital_base64: e.firma_digital_base64 || null,
+      firma_receptor_aclaracion: e.firma_receptor_aclaracion || '',
+      firma_receptor_dni: e.firma_receptor_dni || ''
+    }));
+  } else if (
+    remito.foto_url ||
+    remito.foto_sharepoint_url ||
+    remito.firma_digital_base64 ||
+    remito.firma_receptor_dni ||
+    remito.firma_receptor_aclaracion
+  ) {
+    evidencias = [
+      {
+        localId: 'init-0',
+        foto_url: remito.foto_url || null,
+        foto_sharepoint_url: remito.foto_sharepoint_url || null,
+        foto_nombre_archivo: remito.foto_nombre_archivo || null,
+        capturedPhoto: null,
+        firma_digital_base64: remito.firma_digital_base64 || null,
+        firma_receptor_aclaracion: remito.firma_receptor_aclaracion || '',
+        firma_receptor_dni: remito.firma_receptor_dni || ''
+      }
+    ];
+  } else {
+    evidencias = [createEmptyEvidencia(0)];
+  }
 
   return {
     firmado_cliente: anyCliente,
     firmado_intermediario: anyInterm,
-    observaciones: remito.observaciones || firstEj?.observaciones || '',
-    foto_url: remito.foto_url || firstEj?.foto_url || null,
-    foto_sharepoint_url: remito.foto_sharepoint_url || firstEj?.foto_sharepoint_url || null,
-    foto_nombre_archivo: remito.foto_nombre_archivo || firstEj?.foto_nombre_archivo || null,
-    firma_digital_base64: remito.firma_digital_base64 || firstEj?.firma_digital_base64 || null,
-    firma_receptor_aclaracion: remito.firma_receptor_aclaracion || firstEj?.firma_receptor_aclaracion || '',
-    firma_receptor_dni: remito.firma_receptor_dni || firstEj?.firma_receptor_dni || '',
-    capturedPhoto: null
+    observaciones: remito.observaciones || rawList?.[0]?.observaciones || '',
+    evidencias
   };
 }
 
-function serializeControlSnapshot(ctrl) {
+function serializeStateSnapshot(state) {
   return {
-    control: {
-      firmado_cliente: Boolean(ctrl.firmado_cliente),
-      firmado_intermediario: Boolean(ctrl.firmado_intermediario),
-      observaciones: ctrl.observaciones || '',
-      foto_url: ctrl.foto_url || null,
-      foto_sharepoint_url: ctrl.foto_sharepoint_url || null,
-      foto_nombre_archivo: ctrl.foto_nombre_archivo || null,
-      firma_digital_base64: ctrl.firma_digital_base64 || null,
-      firma_receptor_aclaracion: ctrl.firma_receptor_aclaracion || '',
-      firma_receptor_dni: ctrl.firma_receptor_dni || '',
-      capturedPhotoDataUrl: ctrl.capturedPhoto?.dataUrl || null
-    }
+    firmado_cliente: Boolean(state.firmado_cliente),
+    firmado_intermediario: Boolean(state.firmado_intermediario),
+    observaciones: state.observaciones || '',
+    evidencias: (state.evidencias || []).map((ev) => ({
+      foto_url: ev.foto_url || null,
+      foto_sharepoint_url: ev.foto_sharepoint_url || null,
+      foto_nombre_archivo: ev.foto_nombre_archivo || null,
+      capturedPhotoDataUrl: ev.capturedPhoto?.dataUrl || null,
+      firma_digital_base64: ev.firma_digital_base64 || null,
+      firma_receptor_aclaracion: ev.firma_receptor_aclaracion || '',
+      firma_receptor_dni: ev.firma_receptor_dni || ''
+    }))
   };
 }
 
-function hydrateSavedControl(savedDraft, fallbackControl) {
-  if (!savedDraft) return fallbackControl;
+function hydrateSavedState(savedDraft, fallbackState) {
+  if (!savedDraft) return fallbackState;
+
+  if (Array.isArray(savedDraft.evidencias) && savedDraft.evidencias.length > 0) {
+    return {
+      firmado_cliente: Boolean(savedDraft.firmado_cliente),
+      firmado_intermediario: Boolean(savedDraft.firmado_intermediario),
+      observaciones: savedDraft.observaciones || fallbackState.observaciones,
+      evidencias: savedDraft.evidencias.map((ev, idx) => ({
+        localId: `draft-${idx}-${Date.now()}`,
+        foto_url: ev.foto_url || null,
+        foto_sharepoint_url: ev.foto_sharepoint_url || null,
+        foto_nombre_archivo: ev.foto_nombre_archivo || null,
+        capturedPhoto: ev.capturedPhotoDataUrl ? { dataUrl: ev.capturedPhotoDataUrl } : null,
+        firma_digital_base64: ev.firma_digital_base64 || null,
+        firma_receptor_aclaracion: ev.firma_receptor_aclaracion || '',
+        firma_receptor_dni: ev.firma_receptor_dni || ''
+      }))
+    };
+  }
 
   if (savedDraft.control) {
     const c = savedDraft.control;
     return {
-      ...fallbackControl,
-      ...c,
-      capturedPhoto: c.capturedPhotoDataUrl ? { dataUrl: c.capturedPhotoDataUrl } : null
+      firmado_cliente: Boolean(c.firmado_cliente),
+      firmado_intermediario: Boolean(c.firmado_intermediario),
+      observaciones: c.observaciones || fallbackState.observaciones,
+      evidencias: [
+        {
+          localId: 'draft-control-0',
+          foto_url: c.foto_url || null,
+          foto_sharepoint_url: c.foto_sharepoint_url || null,
+          foto_nombre_archivo: c.foto_nombre_archivo || null,
+          capturedPhoto: c.capturedPhotoDataUrl ? { dataUrl: c.capturedPhotoDataUrl } : null,
+          firma_digital_base64: c.firma_digital_base64 || null,
+          firma_receptor_aclaracion: c.firma_receptor_aclaracion || '',
+          firma_receptor_dni: c.firma_receptor_dni || ''
+        }
+      ]
     };
   }
 
-  // Compatibilidad con borradores previos con estructura ejemplaresMap
-  if (savedDraft.ejemplaresMap) {
-    const list = Object.values(savedDraft.ejemplaresMap).filter(Boolean);
-    if (list.length > 0) {
-      const first = list[0];
-      const legacySig = savedDraft.signatureInfo || {};
-      return {
-        ...fallbackControl,
-        firmado_cliente: list.some((e) => Boolean(e.firmado_cliente)),
-        firmado_intermediario: list.some((e) => Boolean(e.firmado_intermediario)),
-        observaciones: first.observaciones || fallbackControl.observaciones,
-        foto_url: first.foto_url || null,
-        foto_sharepoint_url: first.foto_sharepoint_url || null,
-        foto_nombre_archivo: first.foto_nombre_archivo || null,
-        firma_digital_base64: first.firma_digital_base64 || legacySig.firma_digital_base64 || null,
-        firma_receptor_aclaracion:
-          first.firma_receptor_aclaracion || legacySig.firma_receptor_aclaracion || '',
-        firma_receptor_dni: first.firma_receptor_dni || legacySig.firma_receptor_dni || '',
-        capturedPhoto: first.capturedPhotoDataUrl ? { dataUrl: first.capturedPhotoDataUrl } : null
-      };
-    }
-  }
-
-  return fallbackControl;
+  return fallbackState;
 }
 
 export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onBack, onSaved }) {
@@ -121,7 +177,7 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
   const containerRef = useRef(null);
   const rules = getRemitoValidationRules();
 
-  const [control, setControl] = useState(() => buildInitialControl(remito));
+  const [formState, setFormState] = useState(() => buildInitialState(remito));
   const [saving, setSaving] = useState(false);
   const [confirmOverwriteOpen, setConfirmOverwriteOpen] = useState(false);
   const [successModal, setSuccessModal] = useState(false);
@@ -137,15 +193,15 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
   }, [remito?.id]);
 
   useEffect(() => {
-    const base = buildInitialControl(remito);
-    initialSnapshotRef.current = JSON.stringify(serializeControlSnapshot(base));
+    const base = buildInitialState(remito);
+    initialSnapshotRef.current = JSON.stringify(serializeStateSnapshot(base));
 
     const savedDraft =
       getHojaRutaDraft(user?.email, hojaRuta?.Transaccionid, selectedLugar).remitos?.byRemitoId?.[
         String(remito.id)
       ];
 
-    setControl(hydrateSavedControl(savedDraft, base));
+    setFormState(hydrateSavedState(savedDraft, base));
   }, [remito, user?.email, hojaRuta?.Transaccionid, selectedLugar]);
 
   useEffect(() => {
@@ -163,9 +219,9 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
   }, [hojaRuta?.Transaccionid, selectedLugar, onSaved, remito]);
 
   const syncRemitoDraft = useCallback(
-    (nextControl) => {
+    (nextState) => {
       if (!user?.email || !hojaRuta?.Transaccionid || !remito?.id) return;
-      const snapshot = serializeControlSnapshot(nextControl);
+      const snapshot = serializeStateSnapshot(nextState);
       const changed = JSON.stringify(snapshot) !== initialSnapshotRef.current;
 
       if (changed) {
@@ -177,7 +233,7 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
             remitoId: remito.id,
             comprobante: remito.finne_Comprobante || null,
             id_etapa: remito.id_etapa || null,
-            control: snapshot.control
+            ...snapshot
           },
           selectedLugar
         );
@@ -188,12 +244,38 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
     [user?.email, hojaRuta?.Transaccionid, selectedLugar, remito?.id, remito?.finne_Comprobante, remito?.id_etapa]
   );
 
-  const updateControl = (patchOrUpdater) => {
-    setControl((prev) => {
-      const next =
-        typeof patchOrUpdater === 'function' ? patchOrUpdater(prev) : { ...prev, ...patchOrUpdater };
+  const updateFormState = (updater) => {
+    setFormState((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : { ...prev, ...updater };
       syncRemitoDraft(next);
       return next;
+    });
+  };
+
+  const updateEvidencia = (localId, patch) => {
+    updateFormState((prev) => ({
+      ...prev,
+      evidencias: prev.evidencias.map((ev) => (ev.localId === localId ? { ...ev, ...patch } : ev))
+    }));
+  };
+
+  const handleAddEvidencia = () => {
+    updateFormState((prev) => {
+      if (prev.evidencias.length >= rules.maxEvidencias) return prev;
+      return {
+        ...prev,
+        evidencias: [...prev.evidencias, createEmptyEvidencia(prev.evidencias.length)]
+      };
+    });
+  };
+
+  const handleRemoveEvidencia = (localId) => {
+    updateFormState((prev) => {
+      if (prev.evidencias.length <= 1) return prev;
+      return {
+        ...prev,
+        evidencias: prev.evidencias.filter((ev) => ev.localId !== localId)
+      };
     });
   };
 
@@ -211,16 +293,33 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
       Number(remito.hoja_ruta_transaccion_id) !== Number(hojaRuta.Transaccionid)
   );
 
-  const hasSigner = Boolean(control.firmado_cliente || control.firmado_intermediario);
-  const hasPhoto = Boolean(control.capturedPhoto?.dataUrl || control.foto_sharepoint_url || control.foto_url);
-  const hasSignature = Boolean(control.firma_digital_base64);
-  const hasValidDni = DNI_REGEX.test(String(control.firma_receptor_dni || '').trim());
+  const isEvidenciaComplete = (ev) => {
+    const hasPhoto = Boolean(ev.capturedPhoto?.dataUrl || ev.foto_sharepoint_url || ev.foto_url);
+    const hasSig = Boolean(ev.firma_digital_base64);
+    const hasDni = DNI_REGEX.test(String(ev.firma_receptor_dni || '').trim());
+    return (
+      (!rules.requirePhoto || hasPhoto) &&
+      (!rules.requireSignature || hasSig) &&
+      (!rules.requireDni || hasDni)
+    );
+  };
 
+  const hasSigner = Boolean(formState.firmado_cliente || formState.firmado_intermediario);
   const missingRequirements = [];
-  if (!hasSigner) missingRequirements.push('Firmante (Cliente y/o Distribuidor)');
-  if (rules.requirePhoto && !hasPhoto) missingRequirements.push('Foto del remito físico');
-  if (rules.requireSignature && !hasSignature) missingRequirements.push('Firma digital en pantalla');
-  if (rules.requireDni && !hasValidDni) missingRequirements.push('DNI numérico (6 a 12 dígitos)');
+  if (!hasSigner) {
+    missingRequirements.push('Firmante (Cliente y/o Distribuidor)');
+  }
+
+  formState.evidencias.forEach((ev, idx) => {
+    const labelPrefix = formState.evidencias.length > 1 ? `Evidencia #${idx + 1}: ` : '';
+    const hasPhoto = Boolean(ev.capturedPhoto?.dataUrl || ev.foto_sharepoint_url || ev.foto_url);
+    const hasSig = Boolean(ev.firma_digital_base64);
+    const hasDni = DNI_REGEX.test(String(ev.firma_receptor_dni || '').trim());
+
+    if (rules.requirePhoto && !hasPhoto) missingRequirements.push(`${labelPrefix}Foto del remito`);
+    if (rules.requireSignature && !hasSig) missingRequirements.push(`${labelPrefix}Firma digital`);
+    if (rules.requireDni && !hasDni) missingRequirements.push(`${labelPrefix}DNI numérico`);
+  });
 
   const canConfirm = missingRequirements.length === 0;
 
@@ -232,33 +331,49 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
 
     try {
       setSaving(true);
-      let fotoUrl = control.foto_url || null;
-      let fotoSharepointUrl = control.foto_sharepoint_url || null;
-      let fotoNombreArchivo = control.foto_nombre_archivo || null;
+      const serializedEvidencias = [];
 
-      const photoFile =
-        control.capturedPhoto?.file ||
-        (control.capturedPhoto?.dataUrl
-          ? dataUrlToFile(control.capturedPhoto.dataUrl, `remito_${remito.id}.jpg`)
-          : null);
+      for (let idx = 0; idx < formState.evidencias.length; idx += 1) {
+        const ev = formState.evidencias[idx];
+        let fotoUrl = ev.foto_url || null;
+        let fotoSharepointUrl = ev.foto_sharepoint_url || null;
+        let fotoNombreArchivo = ev.foto_nombre_archivo || null;
 
-      if (photoFile && navigator.onLine) {
-        const formData = new FormData();
-        formData.append('foto', photoFile);
-        formData.append('remito_id', remito.id);
-        formData.append('comprobante', remito.finne_Comprobante || '');
-        formData.append('ejemplar', 'ORIGINAL');
+        const photoFile =
+          ev.capturedPhoto?.file ||
+          (ev.capturedPhoto?.dataUrl
+            ? dataUrlToFile(ev.capturedPhoto.dataUrl, `remito_${remito.id}_ev${idx + 1}.jpg`)
+            : null);
 
-        const uploadRes = await uploadFotoRemito(formData);
-        if (uploadRes && uploadRes.ok && uploadRes.foto) {
-          fotoUrl = uploadRes.foto.url;
-          fotoNombreArchivo = uploadRes.foto.fileName;
-          fotoSharepointUrl = uploadRes.foto.sharepointUrl;
+        if (photoFile && navigator.onLine) {
+          const formData = new FormData();
+          formData.append('foto', photoFile);
+          formData.append('remito_id', remito.id);
+          formData.append('comprobante', remito.finne_Comprobante || '');
+          formData.append('ejemplar', `EV_${idx + 1}`);
+
+          const uploadRes = await uploadFotoRemito(formData);
+          if (uploadRes && uploadRes.ok && uploadRes.foto) {
+            fotoUrl = uploadRes.foto.url;
+            fotoNombreArchivo = uploadRes.foto.fileName;
+            fotoSharepointUrl = uploadRes.foto.sharepointUrl;
+          }
         }
+
+        serializedEvidencias.push({
+          index: idx + 1,
+          foto_url: fotoUrl,
+          foto_sharepoint_url: fotoSharepointUrl,
+          foto_nombre_archivo: fotoNombreArchivo,
+          firma_digital_base64: ev.firma_digital_base64 || null,
+          firma_receptor_aclaracion: String(ev.firma_receptor_aclaracion || '').trim() || null,
+          firma_receptor_dni: String(ev.firma_receptor_dni || '').trim() || null,
+          observaciones: idx === 0 ? formState.observaciones || '' : ''
+        });
       }
 
-      const firmadoCliente = Boolean(control.firmado_cliente);
-      const firmadoInterm = Boolean(control.firmado_intermediario);
+      const firmadoCliente = Boolean(formState.firmado_cliente);
+      const firmadoInterm = Boolean(formState.firmado_intermediario);
       const estadoConsolidado =
         firmadoCliente && firmadoInterm
           ? 'FIRMADO_AMBOS'
@@ -266,17 +381,19 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
             ? 'FIRMADO_CLIENTE'
             : 'FIRMADO_INTERMEDIARIO';
 
+      const firstEv = serializedEvidencias[0];
       const payload = {
         firmado_cliente: firmadoCliente,
         firmado_intermediario: firmadoInterm,
         no_firmado: false,
-        observaciones: control.observaciones || '',
-        foto_url: fotoUrl,
-        foto_sharepoint_url: fotoSharepointUrl,
-        foto_nombre_archivo: fotoNombreArchivo,
-        firma_digital_base64: control.firma_digital_base64 || null,
-        firma_receptor_aclaracion: String(control.firma_receptor_aclaracion || '').trim() || null,
-        firma_receptor_dni: String(control.firma_receptor_dni || '').trim() || null,
+        observaciones: formState.observaciones || '',
+        evidencias: serializedEvidencias,
+        foto_url: firstEv.foto_url || null,
+        foto_sharepoint_url: firstEv.foto_sharepoint_url || null,
+        foto_nombre_archivo: firstEv.foto_nombre_archivo || null,
+        firma_digital_base64: firstEv.firma_digital_base64 || null,
+        firma_receptor_aclaracion: firstEv.firma_receptor_aclaracion || null,
+        firma_receptor_dni: firstEv.firma_receptor_dni || null,
         ejemplar: 'ORIGINAL',
         estado_firma: estadoConsolidado,
         id_etapa: remito.id_etapa || null,
@@ -380,27 +497,24 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
         <div className="remito-notice-banner warn">
           <AlertTriangle size={18} style={{ flexShrink: 0 }} />
           <span>
-            Remito ya registrado ({ESTADO_LABELS[remito.estado_firma] || remito.estado_firma}). Podés sumar la firma faltante o actualizar la evidencia.
+            Remito ya registrado ({ESTADO_LABELS[remito.estado_firma] || remito.estado_firma}). Podés sumar la firma faltante o agregar nuevas evidencias.
           </span>
         </div>
       )}
 
+      {/* 1. FIRMANTES */}
       <div className="remito-control-panel">
-        {/* 1. FIRMANTES (SELECCIÓN MÚLTIPLE) */}
         <div className="detail-section-compact">
           <div className="section-label-compact">
             <CheckCircle2 size={18} style={{ color: 'var(--dy-blue)' }} />
-            <span>Firmantes del remito (selección múltiple) *</span>
-          </div>
-          <div className="firma-multi-hint">
-            Marcá <strong>Firma Cliente</strong>, <strong>Firma Distribuidor / Intermediario</strong> o ambos.
+            <span>¿Quién firmó el remito? *</span>
           </div>
 
           <div className="firma-grid-2col">
             <button
               type="button"
-              className={`firma-btn-3col btn-cliente ${control.firmado_cliente ? 'selected' : ''}`}
-              onClick={() => updateControl({ firmado_cliente: !control.firmado_cliente })}
+              className={`firma-btn-3col btn-cliente ${formState.firmado_cliente ? 'selected' : ''}`}
+              onClick={() => updateFormState((prev) => ({ ...prev, firmado_cliente: !prev.firmado_cliente }))}
             >
               <Building2 size={20} />
               <span>Firma Cliente</span>
@@ -408,113 +522,118 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
 
             <button
               type="button"
-              className={`firma-btn-3col btn-interm ${control.firmado_intermediario ? 'selected' : ''}`}
-              onClick={() => updateControl({ firmado_intermediario: !control.firmado_intermediario })}
+              className={`firma-btn-3col btn-interm ${formState.firmado_intermediario ? 'selected' : ''}`}
+              onClick={() => updateFormState((prev) => ({ ...prev, firmado_intermediario: !prev.firmado_intermediario }))}
             >
               <Truck size={20} />
               <span>Firma Distribuidor / Intermediario</span>
             </button>
           </div>
         </div>
+      </div>
 
-        {/* 2. FOTO DEL REMITO FÍSICO */}
-        <div className="detail-section-compact">
-          <CameraCapture
-            required={rules.requirePhoto}
-            initialPhotoUrl={
-              control.capturedPhoto?.dataUrl ||
-              control.foto_sharepoint_url ||
-              control.foto_url ||
-              null
-            }
-            onPhotoCaptured={(photoData) => updateControl({ capturedPhoto: photoData })}
-            onPhotoRemoved={() =>
-              updateControl({
-                capturedPhoto: null,
-                foto_url: null,
-                foto_sharepoint_url: null,
-                foto_nombre_archivo: null
-              })
-            }
-          />
-        </div>
+      {/* 2. EVIDENCIAS (HASTA N FOTO + FIRMA + DNI/ACLARACIÓN) */}
+      <div className="evidence-stack">
+        {formState.evidencias.map((ev, idx) => {
+          const complete = isEvidenciaComplete(ev);
+          return (
+            <div key={ev.localId} className={`evidence-group-card ${complete ? 'complete' : ''}`}>
+              <div className="evidence-group-header">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span className="evidence-group-title">Evidencia #{idx + 1}</span>
+                  <span className={`evidence-status-pill ${complete ? 'ok' : 'pending'}`}>
+                    {complete ? 'Completa' : 'Pendiente'}
+                  </span>
+                </div>
 
-        {/* 3. FIRMA DIGITAL EN PANTALLA */}
-        <div className="detail-section-compact">
-          <SignaturePad
-            required={rules.requireSignature}
-            signatureDataUrl={control.firma_digital_base64 || null}
-            aclaracion={control.firma_receptor_aclaracion || ''}
-            dni={control.firma_receptor_dni || ''}
-            onConfirm={(sigData) => updateControl(sigData)}
-            onClear={() =>
-              updateControl({
-                firma_digital_base64: null
-              })
-            }
-          />
-        </div>
+                {formState.evidencias.length > 1 && (
+                  <button
+                    type="button"
+                    className="ejemplar-remove-btn"
+                    onClick={() => handleRemoveEvidencia(ev.localId)}
+                    title={`Quitar Evidencia #${idx + 1}`}
+                  >
+                    <Trash2 size={14} />
+                    <span>Quitar</span>
+                  </button>
+                )}
+              </div>
 
-        {/* 4. IDENTIFICACIÓN DEL FIRMANTE */}
-        <div className="detail-section-compact">
-          <div className="section-label-compact" style={{ marginBottom: 6 }}>
-            <UserCheck size={17} style={{ color: 'var(--dy-blue)' }} />
-            <span>Identificación del firmante</span>
-          </div>
-          <div className="dni-aclaracion-grid">
-            <div>
-              <label className="dev-col-label" htmlFor="remito-dni-input">
-                DNI del Firmante {rules.requireDni ? '*' : '(opcional)'}
-              </label>
-              <input
-                id="remito-dni-input"
-                type="text"
-                inputMode="numeric"
-                className="login-input"
-                style={{ paddingLeft: 12, height: 42, fontSize: '0.9rem' }}
-                placeholder="Solo números (6 a 12 dígitos)"
-                value={control.firma_receptor_dni || ''}
-                onChange={(e) =>
-                  updateControl({
-                    firma_receptor_dni: e.target.value.replace(/\D/g, '').slice(0, 12)
-                  })
-                }
-              />
+              <div className="evidence-pair-grid">
+                <CameraCapture
+                  variant="card"
+                  required={rules.requirePhoto}
+                  emptyLabel="Tocar para tomar una foto"
+                  initialPhotoUrl={
+                    ev.capturedPhoto?.dataUrl ||
+                    ev.foto_sharepoint_url ||
+                    ev.foto_url ||
+                    null
+                  }
+                  onPhotoCaptured={(photoData) =>
+                    updateEvidencia(ev.localId, { capturedPhoto: photoData })
+                  }
+                  onPhotoRemoved={() =>
+                    updateEvidencia(ev.localId, {
+                      capturedPhoto: null,
+                      foto_url: null,
+                      foto_sharepoint_url: null,
+                      foto_nombre_archivo: null
+                    })
+                  }
+                />
+
+                <SignaturePad
+                  variant="card"
+                  required={rules.requireSignature}
+                  requireSignature={rules.requireSignature}
+                  requireDni={rules.requireDni}
+                  emptyLabel="Tocar para firmar"
+                  signatureDataUrl={ev.firma_digital_base64 || null}
+                  aclaracion={ev.firma_receptor_aclaracion || ''}
+                  dni={ev.firma_receptor_dni || ''}
+                  onConfirm={(sigData) => updateEvidencia(ev.localId, sigData)}
+                  onClear={() =>
+                    updateEvidencia(ev.localId, {
+                      firma_digital_base64: null,
+                      firma_receptor_aclaracion: '',
+                      firma_receptor_dni: ''
+                    })
+                  }
+                />
+              </div>
             </div>
-            <div>
-              <label className="dev-col-label" htmlFor="remito-aclaracion-input">
-                Aclaración / Nombre (opcional)
-              </label>
-              <input
-                id="remito-aclaracion-input"
-                type="text"
-                className="login-input"
-                style={{ paddingLeft: 12, height: 42, fontSize: '0.9rem' }}
-                placeholder="Nombre y apellido quien recibe"
-                value={control.firma_receptor_aclaracion || ''}
-                onChange={(e) =>
-                  updateControl({ firma_receptor_aclaracion: e.target.value })
-                }
-              />
-            </div>
-          </div>
-        </div>
+          );
+        })}
 
-        {/* 5. OBSERVACIONES (OPCIONAL) */}
+        {formState.evidencias.length < rules.maxEvidencias && (
+          <button
+            type="button"
+            className="evidence-add-btn"
+            onClick={handleAddEvidencia}
+          >
+            <Plus size={18} />
+            <span>
+              Agregar otra evidencia ({formState.evidencias.length}/{rules.maxEvidencias})
+            </span>
+          </button>
+        )}
+      </div>
+
+      {/* 3. OBSERVACIONES Y CHECKLIST */}
+      <div className="remito-control-panel">
         <div className="detail-section-compact detail-section-obs">
           <textarea
             className="obs-textarea-compact"
-            value={control.observaciones || ''}
-            onChange={(e) => updateControl({ observaciones: e.target.value })}
+            value={formState.observaciones || ''}
+            onChange={(e) => updateFormState({ observaciones: e.target.value })}
             placeholder="Observaciones del remito (opcional)"
           />
         </div>
 
-        {/* CHECKLIST DE REQUISITOS PENDIENTES */}
         {!canConfirm && (
           <div className="remito-checklist">
-            <strong>Falta completar para guardar:</strong>{' '}
-            {missingRequirements.join(' · ')}
+            <strong>Falta completar:</strong> {missingRequirements.join(' · ')}
           </div>
         )}
       </div>
@@ -541,7 +660,7 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
               ¿Actualizar remito registrado?
             </h3>
             <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
-              El remito <strong>{remito.finne_Comprobante || remito.id}</strong> ya tiene un registro previo. ¿Confirmás guardar los cambios y/o sumar la firma seleccionada?
+              El remito <strong>{remito.finne_Comprobante || remito.id}</strong> ya tiene un registro previo. ¿Confirmás guardar los cambios y/o sumar evidencias?
             </p>
             <div style={{ display: 'flex', gap: 10, width: '100%', marginTop: 4 }}>
               <button
@@ -578,7 +697,7 @@ export default function RemitoDetail({ remito, hojaRuta, selectedLugar = '', onB
             </div>
             <h3 style={{ fontSize: '1.2rem', color: 'var(--text-main)', margin: '0 0 4px' }}>¡Control Registrado!</h3>
             <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: 0 }}>
-              El remito <strong>{remito.finne_Comprobante}</strong> fue guardado correctamente.
+              El remito <strong>{remito.finne_Comprobante}</strong> fue guardado correctamente ({formState.evidencias.length} evidencia{formState.evidencias.length === 1 ? '' : 's'}).
             </p>
           </div>
         </div>
