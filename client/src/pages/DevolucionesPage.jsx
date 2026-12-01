@@ -410,10 +410,10 @@ export default function DevolucionesPage({ hojaRuta, selectedLugar, onChangeLuga
             (norm && normalizeBarcode(mtxCompact || mtx) === norm))
         );
       }) ||
-      (catalogos.productos || []).find((p) => {
-        const cod = String(p.codigo || '').trim();
-        return cod === clean || (compact && cod === compact);
-      });
+    (catalogos.productos || []).find((p) => {
+      const cod = String(p.codigo || '').trim();
+      return cod === clean || (compact && cod === compact);
+    });
 
     setScannerTarget(null);
 
