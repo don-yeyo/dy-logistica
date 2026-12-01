@@ -366,6 +366,7 @@ async function setup() {
       \`foto_url\` VARCHAR(500) DEFAULT NULL,
       \`foto_sharepoint_url\` VARCHAR(500) DEFAULT NULL,
       \`foto_nombre_archivo\` VARCHAR(255) DEFAULT NULL,
+      \`foto_preview_base64\` MEDIUMTEXT DEFAULT NULL,
       \`firma_digital_base64\` LONGTEXT DEFAULT NULL,
       \`firma_receptor_aclaracion\` VARCHAR(150) DEFAULT NULL,
       \`firma_receptor_dni\` VARCHAR(40) DEFAULT NULL,
@@ -379,6 +380,13 @@ async function setup() {
       INDEX \`idx_are_etapa\` (\`id_etapa\`)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
   `);
+  const [areCols] = await conn.query('SHOW COLUMNS FROM `APP_REMITO_EJEMPLARES`');
+  if (!areCols.some((c) => c.Field === 'foto_preview_base64')) {
+    await conn.query(
+      'ALTER TABLE `APP_REMITO_EJEMPLARES` ADD COLUMN `foto_preview_base64` MEDIUMTEXT DEFAULT NULL AFTER `foto_nombre_archivo`'
+    );
+    console.log('✔ Columna foto_preview_base64 agregada a APP_REMITO_EJEMPLARES.');
+  }
   console.log('✔ Tabla APP_REMITO_EJEMPLARES lista.');
 
   // 2.6 Crear tabla APP_ENTREGAS_LUGAR (entregas consolidadas por lugar de entrega y producto)
