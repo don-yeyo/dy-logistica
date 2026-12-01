@@ -103,41 +103,64 @@ test.describe('App Móvil Chofer - Flujo Encadenado por Lugar de Entrega', () =>
     await expect(page.getByText(/Este remito pertenece a otra Hoja de Ruta/i)).toBeVisible();
     await expect(page.getByText('¿Qué ejemplares recibiste?')).toHaveCount(0);
 
-    // Confirmar / Guardar Remito deshabilitado hasta completar Firmante + Foto + Firma Digital + DNI numérico
+    // Confirmar / Guardar Remito deshabilitado hasta completar Firmante + Evidencia #1
     const confirmBtn = page.getByRole('button', { name: /Confirmar \/ Guardar Remito/i });
     await expect(confirmBtn).toBeDisabled();
+    await expect(page.getByText('Tocar para tomar una foto')).toBeVisible();
+    await expect(page.getByText('Tocar para firmar')).toBeVisible();
 
     await page.getByRole('button', { name: 'Firma Cliente', exact: true }).click();
     await expect(confirmBtn).toBeDisabled();
 
-    // Cargar fotografía física del remito
-    await page.locator('input[type="file"]').setInputFiles({
-      name: 'remito.png',
+    // Evidencia #1: cargar fotografía física en card táctil
+    await page.locator('input[type="file"]').nth(0).setInputFiles({
+      name: 'remito1.png',
       mimeType: 'image/png',
       buffer: Buffer.from(PNG_1X1_BASE64, 'base64')
     });
-    await expect(page.getByText('Foto adjunta')).toBeVisible();
+    await expect(page.getByText(/Foto adjunta/)).toBeVisible();
     await expect(confirmBtn).toBeDisabled();
 
-    // Registrar firma digital en pantalla
-    await page.getByRole('button', { name: /Registrar Firma Digital/i }).click();
-    const canvasBox = await page.locator('canvas.signature-canvas').boundingBox();
-    await page.mouse.move(canvasBox.x + 30, canvasBox.y + 40);
+    // Evidencia #1: tocar card "Tocar para firmar" -> modal full-screen con firma + DNI + Aclaración
+    await page.getByRole('button', { name: 'Tocar para firmar' }).click();
+    await expect(page.getByText('Firma y Datos del Firmante')).toBeVisible();
+    const canvasBox1 = await page.locator('canvas.signature-canvas-full').boundingBox();
+    await page.mouse.move(canvasBox1.x + 30, canvasBox1.y + 40);
     await page.mouse.down();
-    await page.mouse.move(canvasBox.x + 150, canvasBox.y + 90);
+    await page.mouse.move(canvasBox1.x + 150, canvasBox1.y + 90);
     await page.mouse.up();
+    await page.getByLabel('DNI del firmante').fill('30123456');
+    await page.getByLabel('Aclaración del firmante').fill('Juan Pérez');
     await page.getByRole('button', { name: 'Confirmar Firma' }).click();
-    await expect(page.getByText('Firma digital capturada')).toBeVisible();
+    await expect(page.getByText('DNI 30123456')).toBeVisible();
+    await expect(confirmBtn).toBeEnabled();
+
+    // Agregar Evidencia #2 -> deshabilita guardar hasta completar Foto + Firma + DNI
+    await page.getByRole('button', { name: /Agregar otra evidencia/i }).click();
+    await expect(page.getByText('Evidencia #2', { exact: true })).toBeVisible();
     await expect(confirmBtn).toBeDisabled();
 
-    // Ingresar DNI numérico y aclaración -> habilita Confirmar / Guardar Remito
-    await page.locator('#remito-dni-input').fill('30123456');
-    await page.locator('#remito-aclaracion-input').fill('Juan Pérez');
+    await page.locator('input[type="file"]').nth(1).setInputFiles({
+      name: 'remito2.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(PNG_1X1_BASE64, 'base64')
+    });
+    await page.getByRole('button', { name: 'Tocar para firmar' }).click();
+    const canvasBox2 = await page.locator('canvas.signature-canvas-full').boundingBox();
+    await page.mouse.move(canvasBox2.x + 30, canvasBox2.y + 40);
+    await page.mouse.down();
+    await page.mouse.move(canvasBox2.x + 150, canvasBox2.y + 90);
+    await page.mouse.up();
+    await page.getByLabel('DNI del firmante').fill('28999111');
+    await page.getByLabel('Aclaración del firmante').fill('María López');
+    await page.getByRole('button', { name: 'Confirmar Firma' }).click();
+    await expect(page.getByText('DNI 28999111')).toBeVisible();
     await expect(confirmBtn).toBeEnabled();
 
     await confirmBtn.click();
     await expect(page.getByText('¡Control Registrado!')).toBeVisible();
     expect(mock.getState().calls.remitoControlPut).toBe(1);
+    expect(mock.getState().lastControlPayload.evidencias).toHaveLength(2);
     await expect(page.getByText('¡Control Registrado!')).toBeHidden({ timeout: 5000 });
 
     // Ir al listado secundario ("Ver pendientes") y re-abrir un remito ya registrado para sumar firma faltante

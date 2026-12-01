@@ -180,8 +180,17 @@ export async function installMockApi(page, initialEmail = 'chofer.perez@donyeyo.
       tiene_firma_intermediario: false
     },
     sugerencias: [],
+    lastControlPayload: null,
     calls: { entregasPut: 0, devolucionesPost: 0, sugerenciasPost: 0, remitoControlPut: 0, uploadFotoPost: 0 }
   };
+
+  await page.route('**/uploads/**', async (route) => {
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64'
+    );
+    await route.fulfill({ status: 200, contentType: 'image/png', body: png });
+  });
 
   await page.route('**/api/**', async (route) => {
     const req = route.request();
@@ -384,6 +393,7 @@ export async function installMockApi(page, initialEmail = 'chofer.perez@donyeyo.
     if (pathname.startsWith('/api/remitos/') && pathname.endsWith('/control') && method === 'PUT') {
       state.calls.remitoControlPut += 1;
       const body = req.postDataJSON();
+      state.lastControlPayload = body;
       const targetId = Number(pathname.split('/')[3]);
       const all = [...state.remitos, state.remitoOtroChofer];
       const target = all.find((r) => Number(r.id) === targetId);
@@ -393,6 +403,10 @@ export async function installMockApi(page, initialEmail = 'chofer.perez@donyeyo.
         target.tiene_firma_intermediario = Boolean(body.firmado_intermediario);
         target.ya_registrado = true;
         target.pendiente_ejemplares = false;
+        if (Array.isArray(body.evidencias) && body.evidencias.length > 0) {
+          target.evidencias = body.evidencias;
+          target.evidencias_count = body.evidencias.length;
+        }
         target.foto_url = body.foto_url || target.foto_url || '/uploads/mock.jpg';
         target.firma_digital_base64 = body.firma_digital_base64 || target.firma_digital_base64;
         target.firma_receptor_dni = body.firma_receptor_dni || target.firma_receptor_dni;
