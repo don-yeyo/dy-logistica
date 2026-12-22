@@ -401,10 +401,10 @@ export default function NovedadesPage({ hojaRuta, selectedLugar, onChangeLugar }
                                 <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-start' }}>
                                   <div style={{ flex: 1, minWidth: 0 }}>
                                     <ProductCombobox
-                                      products={catalogos.productos}
+                                      productos={catalogos.productos}
                                       value={row.Productoid}
-                                      displayName={row.Producto}
-                                      onChange={(prod) =>
+                                      selectedLabel={row.Producto}
+                                      onSelect={(prod) =>
                                         handleUpdateRow(row.localId, {
                                           Productoid: prod ? prod.id_producto : null,
                                           Producto: prod ? prod.nombre : '',
@@ -612,7 +612,8 @@ export default function NovedadesPage({ hojaRuta, selectedLugar, onChangeLugar }
               </button>
             </div>
             <BarcodeScanner
-              onCodeDetected={handleBarcodeProduct}
+              scanMode="product"
+              onScanSuccess={handleBarcodeProduct}
               manualButtonLabel="Ingresar MTX manualmente"
               manualSubmitLabel="Seleccionar Producto"
             />

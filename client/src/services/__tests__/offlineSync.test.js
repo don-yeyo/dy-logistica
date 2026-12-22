@@ -1,166 +1,147 @@
 jest.mock('../api', () => ({}));
+jest.mock('../offlineStorage', () => ({}));
 
-import { uploadPendingRemitoMedia, syncPendingOfflineQueue } from '../offlineSync';
+import { uploadPendingFirmaMedia, syncPendingOfflineQueue } from '../offlineSync';
 
-describe('offlineSync', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
+describe('offlineSync V2.0', () => {
+  test('uploadPendingFirmaMedia sube foto pendiente a SharePoint y limpia pendingPhotoDataUrl', async () => {
+    const uploadFotoFn = jest.fn().mockResolvedValueOnce({
+      ok: true,
+      foto: {
+        url: '/uploads/f.jpg',
+        sharepointUrl: 'https://sp/f.jpg',
+        effectiveUrl: 'https://sp/f.jpg',
+        fileName: 'f.jpg'
+      }
+    });
 
-  test('uploadPendingRemitoMedia sube fotos y firmas pendientes en paralelo antes de sincronizar con RDS', async () => {
-    const uploadFn = jest
-      .fn()
-      .mockResolvedValueOnce({
-        ok: true,
-        foto: { url: '/uploads/f1.jpg', fileName: 'f1.jpg', sharepointUrl: 'https://sp/f1.jpg' }
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        foto: { url: '/uploads/s1.png', fileName: 's1.png', sharepointUrl: 'https://sp/s1.png' }
-      });
-
-    const prepared = await uploadPendingRemitoMedia(
+    const out = await uploadPendingFirmaMedia(
       {
         queue_id: 1,
-        remito_id: 501,
-        comprobante: 'R-501',
-        evidencias: [
-          {
-            index: 1,
-            pendingPhotoDataUrl: 'data:image/jpeg;base64,SGVsbG8=',
-            pendingFirmaDataUrl: 'data:image/png;base64,SGVsbG8=',
-            firma_digital_base64: 'data:image/png;base64,SGVsbG8=',
-            firma_receptor_dni: '30111222'
-          }
-        ]
+        Id_etapa: 'E1',
+        Transaccionid: 100,
+        Id_transaccion_remito: 500,
+        Nro_remito: 'R-500',
+        pendingPhotoDataUrl: 'data:image/jpeg;base64,/9j/4AAQ'
       },
-      uploadFn
+      uploadFotoFn
     );
 
-    expect(uploadFn).toHaveBeenCalledTimes(2);
-    expect(prepared.foto_url).toBe('/uploads/f1.jpg');
-    expect(prepared.foto_sharepoint_url).toBe('https://sp/f1.jpg');
-    expect(prepared.firma_url).toBe('/uploads/s1.png');
-    expect(prepared.firma_sharepoint_url).toBe('https://sp/s1.png');
-    expect(prepared.firma_digital_base64).toBeNull();
-    expect(prepared.evidencias[0].pendingPhotoDataUrl).toBeUndefined();
-    expect(prepared.evidencias[0].pendingFirmaDataUrl).toBeUndefined();
+    expect(out.Sharepoint_url).toBe('https://sp/f.jpg');
+    expect(out.Nombre_archivo).toBe('f.jpg');
+    expect(out.pendingPhotoDataUrl).toBeUndefined();
+    expect(uploadFotoFn).toHaveBeenCalledTimes(1);
+
+    // Sin fn devuelve intacto
+    const untouched = await uploadPendingFirmaMedia({ Id_etapa: 'E1' }, null);
+    expect(untouched.Id_etapa).toBe('E1');
   });
 
-  test('uploadPendingRemitoMedia soporta formato legacy plano y falla si upload devuelve ok=false', async () => {
-    const noop = await uploadPendingRemitoMedia(null, null);
-    expect(noop).toBeNull();
-
-    const failUpload = jest.fn().mockResolvedValueOnce({ ok: false });
-    await expect(
-      uploadPendingRemitoMedia(
-        {
-          remito_id: 502,
-          foto_preview_base64: 'data:image/jpeg;base64,SGVsbG8='
-        },
-        failUpload
-      )
-    ).rejects.toThrow(/No se pudo subir la foto/);
-
-    const failSigUpload = jest.fn().mockResolvedValueOnce({ ok: false });
-    await expect(
-      uploadPendingRemitoMedia(
-        {
-          remito_id: 503,
-          firma_digital_base64: 'data:image/png;base64,SGVsbG8='
-        },
-        failSigUpload
-      )
-    ).rejects.toThrow(/No se pudo subir la firma/);
-  });
-
-  test('syncPendingOfflineQueue mantiene en cola ítems que fallan al subir a SharePoint o en syncOfflineBatch parcial', async () => {
+  test('syncPendingOfflineQueue sincroniza firma_v2, novedades y retornables conservando fallos', async () => {
     const empty = await syncPendingOfflineQueue({
-      getPendingControls: jest.fn().mockResolvedValue([])
+      getPendingControls: jest.fn().mockResolvedValueOnce([])
     });
     expect(empty).toEqual({ syncedIds: [], failedCount: 0 });
 
-    const queue = [
-      {
-        queue_id: 10,
-        op_type: 'remito',
-        remito_id: 601,
-        comprobante: 'R-601',
-        evidencias: [
-          {
-            pendingPhotoDataUrl: 'data:image/jpeg;base64,SGVsbG8=',
-            pendingFirmaDataUrl: 'data:image/png;base64,SGVsbG8='
-          }
-        ]
-      },
-      {
-        queue_id: 11,
-        op_type: 'remito',
-        remito_id: 602,
-        comprobante: 'R-602',
-        evidencias: [{ pendingPhotoDataUrl: 'data:image/jpeg;base64,SGVsbG8=' }]
-      },
-      {
-        queue_id: 12,
-        op_type: 'remito',
-        remito_id: 603,
-        comprobante: 'R-603',
-        evidencias: [{ foto_url: '/uploads/ya.jpg', firma_url: '/uploads/ya.png' }]
-      },
-      { queue_id: 13, op_type: 'entregas', transaccionId: 100, items: [], lugar: 'L1' },
-      { queue_id: 14, op_type: 'devoluciones', transaccionId: 100, clientes: [] },
-      { queue_id: 15, op_type: 'cajones', transaccionId: 100, items: [] }
-    ];
-
+    const clearPendingControls = jest.fn();
     const uploadFotoRemito = jest
       .fn()
-      // remito 601: foto + firma ok
-      .mockResolvedValueOnce({ ok: true, foto: { url: '/u/601.jpg', fileName: '601.jpg', sharepointUrl: 'https://sp/601.jpg' } })
-      .mockResolvedValueOnce({ ok: true, foto: { url: '/u/601.png', fileName: '601.png', sharepointUrl: 'https://sp/601.png' } })
-      // remito 602: falla SharePoint/red -> debe quedar en cola (no entra a syncOfflineBatch)
-      .mockRejectedValueOnce(new Error('Network down'));
+      .mockResolvedValueOnce({
+        ok: true,
+        foto: { url: '/uploads/ok.jpg', sharepointUrl: 'https://sp/ok.jpg', fileName: 'ok.jpg' }
+      })
+      .mockRejectedValueOnce(new Error('No network'));
 
     const syncOfflineBatch = jest.fn().mockResolvedValueOnce({
       ok: true,
-      procesados: 1,
-      errores: [{ remito_id: 603, error: 'DB lock' }]
+      errores: []
     });
-
-    const clearPendingControls = jest.fn().mockResolvedValue();
-    const saveEntregasHojaRuta = jest.fn().mockResolvedValue({ ok: true });
-    const saveDevolucionesHojaRuta = jest.fn().mockResolvedValue({ ok: true });
-    const saveCajonesHojaRuta = jest.fn().mockRejectedValueOnce(new Error('Cajones error'));
+    const saveNovedadesHojaRuta = jest.fn().mockResolvedValueOnce({ ok: true });
+    const saveRetornablesHojaRuta = jest.fn().mockRejectedValueOnce(new Error('500'));
 
     const res = await syncPendingOfflineQueue({
-      getPendingControls: jest.fn().mockResolvedValue(queue),
+      getPendingControls: jest.fn().mockResolvedValueOnce([
+        { queue_id: 1, op_type: 'firma_v2', Id_etapa: 'E1', Transaccionid: 100, pendingPhotoDataUrl: 'data:image/jpeg;base64,AA==' },
+        { queue_id: 2, op_type: 'firma_v2', Id_etapa: 'E2', Transaccionid: 100, pendingPhotoDataUrl: 'data:image/jpeg;base64,BB==' },
+        { queue_id: 3, op_type: 'novedades', transaccionId: 100, payload: { novedades: [] } },
+        { queue_id: 4, op_type: 'retornables', transaccionId: 100, items: [], lugar: 'L1' }
+      ]),
       clearPendingControls,
       uploadFotoRemito,
       syncOfflineBatch,
-      saveEntregasHojaRuta,
-      saveDevolucionesHojaRuta,
-      saveCajonesHojaRuta
+      saveNovedadesHojaRuta,
+      saveRetornablesHojaRuta
     });
 
-    // Solo 601 y 603 entraron a syncOfflineBatch (602 falló subida SharePoint)
-    expect(syncOfflineBatch).toHaveBeenCalledWith(
-      expect.arrayContaining([
-        expect.objectContaining({ remito_id: 601, foto_sharepoint_url: 'https://sp/601.jpg' }),
-        expect.objectContaining({ remito_id: 603 })
-      ])
-    );
-    expect(syncOfflineBatch.mock.calls[0][0]).toHaveLength(2);
+    expect(res.syncedIds).toEqual([1, 3]);
+    expect(res.failedCount).toBe(2);
+    expect(clearPendingControls).toHaveBeenCalledWith([1, 3]);
+  });
 
-    // Solo se limpian 10 (601), 13 (entregas) y 14 (devoluciones). Quedan 11 (602 fallo media), 12 (603 error batch) y 15 (cajones error)
-    expect(clearPendingControls).toHaveBeenCalledWith([10, 13, 14]);
-    expect(res).toEqual({ syncedIds: [10, 13, 14], failedCount: 3 });
+  test('syncPendingOfflineQueue tolera fallo de syncOfflineBatch y errores por queue_id', async () => {
+    const res1 = await syncPendingOfflineQueue({
+      getPendingControls: jest.fn().mockResolvedValueOnce([
+        { queue_id: 10, op_type: 'firma_v2', Id_etapa: 'E1', Url_imagen: 'https://sp/1.jpg' },
+        { queue_id: 11, op_type: 'firma_v2', Id_etapa: 'E1', Url_imagen: 'https://sp/2.jpg' }
+      ]),
+      clearPendingControls: jest.fn(),
+      uploadFotoRemito: jest.fn(),
+      syncOfflineBatch: jest.fn().mockResolvedValueOnce({ ok: true, errores: [{ queue_id: 11 }] })
+    });
+    expect(res1.syncedIds).toEqual([10]);
+    expect(res1.failedCount).toBe(1);
 
-    // Si falla todo syncOfflineBatch también incrementa failedCount sin borrar remitos
-    const syncFailBatch = await syncPendingOfflineQueue({
-      getPendingControls: jest.fn().mockResolvedValue([{ queue_id: 20, remito_id: 700, evidencias: [] }]),
+    const res2 = await syncPendingOfflineQueue({
+      getPendingControls: jest.fn().mockResolvedValueOnce([
+        { queue_id: 12, op_type: 'firma_v2', Id_etapa: 'E1', Url_imagen: 'https://sp/3.jpg' }
+      ]),
       clearPendingControls: jest.fn(),
       uploadFotoRemito: jest.fn(),
       syncOfflineBatch: jest.fn().mockRejectedValueOnce(new Error('500'))
     });
-    expect(syncFailBatch).toEqual({ syncedIds: [], failedCount: 1 });
+    expect(res2.failedCount).toBe(1);
+
+    // uploadPendingFirmaMedia cuando uploadFotoFn devuelve ok:false -> lanza error
+    await expect(
+      uploadPendingFirmaMedia(
+        { queue_id: 20, Id_etapa: 'E5', pendingPhotoDataUrl: 'data:image/jpeg;base64,AA==' },
+        jest.fn().mockResolvedValueOnce({ ok: false })
+      )
+    ).rejects.toThrow(/No se pudo subir la imagen pendiente/);
+
+    // uploadPendingFirmaMedia sin pendingPhotoDataUrl -> retorna copia intacta
+    const noPhoto = await uploadPendingFirmaMedia({ queue_id: 21, Id_etapa: 'E6' }, jest.fn());
+    expect(noPhoto.queue_id).toBe(21);
+
+    // syncPendingOfflineQueue con op_type desconocido y syncOfflineBatch { ok: false }
+    const res3 = await syncPendingOfflineQueue({
+      getPendingControls: jest.fn().mockResolvedValueOnce([
+        { queue_id: 30, op_type: 'firma_v2', Id_etapa: 'E1', Url_imagen: 'https://sp/x.jpg' },
+        { queue_id: 31, op_type: 'desconocido' }
+      ]),
+      clearPendingControls: jest.fn(),
+      uploadFotoRemito: jest.fn(),
+      syncOfflineBatch: jest.fn().mockResolvedValueOnce({ ok: false })
+    });
+    expect(res3.syncedIds).toEqual([]);
+
+    // uploadPendingFirmaMedia con dataUrl inválido (no crea archivo), y retornables ok
+    const badData = await uploadPendingFirmaMedia(
+      { queue_id: 40, pendingPhotoDataUrl: 'invalid' },
+      jest.fn()
+    );
+    expect(badData.queue_id).toBe(40);
+
+    const res4 = await syncPendingOfflineQueue({
+      getPendingControls: jest.fn().mockResolvedValueOnce([
+        { queue_id: 41, op_type: 'retornables', transaccionId: 10, items: [] },
+        { queue_id: 42, op_type: 'firma_v2', Id_etapa: 'E1', Url_imagen: 'u' }
+      ]),
+      clearPendingControls: jest.fn(),
+      uploadFotoRemito: jest.fn(),
+      syncOfflineBatch: jest.fn().mockResolvedValueOnce({ ok: true }),
+      saveRetornablesHojaRuta: jest.fn().mockResolvedValueOnce({ ok: true })
+    });
+    expect(res4.syncedIds).toEqual([42, 41]);
   });
 });

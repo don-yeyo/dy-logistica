@@ -552,7 +552,7 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
 
             {captureStep === 'scanner' && (
               <BarcodeScanner
-                onCodeDetected={handleBarcodeRemito}
+                onScanSuccess={handleBarcodeRemito}
                 manualButtonLabel="Ingresar número manualmente"
                 manualSubmitLabel="Usar Remito"
               />

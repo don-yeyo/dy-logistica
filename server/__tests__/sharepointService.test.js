@@ -321,4 +321,24 @@ describe('SharePointService', () => {
     const noSource = await SharePointService.downloadFromSharePoint({ fileName: 'x.jpg' });
     expect(noSource.ok).toBe(false);
   });
+
+  test('deleteFromSharePoint omite sin URL y elimina/tolera error con POWERAUTOMATE_DELETE_URL', async () => {
+    delete process.env.POWERAUTOMATE_DELETE_URL;
+    const skipped = await SharePointService.deleteFromSharePoint({ fileName: 'f.jpg' });
+    expect(skipped.skipped).toBe(true);
+
+    process.env.POWERAUTOMATE_DELETE_URL = 'https://flow.example.com/delete';
+    axios.post.mockResolvedValueOnce({ status: 200 });
+    const okRes = await SharePointService.deleteFromSharePoint({
+      fileName: 'f.jpg',
+      sharepointUrl: 'https://donyeyo.sharepoint.com/sites/Adm/Log/f.jpg'
+    });
+    expect(okRes.ok).toBe(true);
+
+    axios.post.mockRejectedValueOnce(new Error('timeout'));
+    const failRes = await SharePointService.deleteFromSharePoint({ fileName: 'f2.jpg' });
+    expect(failRes.ok).toBe(false);
+    expect(failRes.error).toContain('timeout');
+    delete process.env.POWERAUTOMATE_DELETE_URL;
+  });
 });
