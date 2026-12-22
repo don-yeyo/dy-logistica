@@ -1,9 +1,9 @@
 import React from 'react';
-import { Home, MapPin, PackageCheck, PackageMinus, Boxes, FileSignature } from 'lucide-react';
+import { Home, MapPin, AlertCircle, Boxes, Camera } from 'lucide-react';
 
 /**
- * Barra inferior operativa de 6 pasos encadenados:
- * Inicio -> Lugares -> Entregas -> Devoluciones -> Cajones y Pallets -> Remitos.
+ * Barra inferior operativa V2.0 de 5 pasos encadenados:
+ * Inicio -> Lugares -> Novedades -> Retornables -> Firmas.
  */
 export default function BottomNav({
   currentScreen,
@@ -30,42 +30,34 @@ export default function BottomNav({
       isEnabled: Boolean(hasSelectedHojaRuta)
     },
     {
-      id: 'entregas',
-      label: 'Entregas',
-      colorClass: 'mod-entregas',
-      icon: <PackageCheck size={19} />,
-      isActive: currentScreen === 'entregas',
-      isEnabled: Boolean(hasSelectedHojaRuta && hasSelectedLugar)
-    },
-    {
-      id: 'devoluciones',
-      label: 'Devol.',
+      id: 'novedades',
+      label: 'Novedades',
       colorClass: 'mod-devoluciones',
-      icon: <PackageMinus size={19} />,
-      isActive: currentScreen === 'devoluciones',
+      icon: <AlertCircle size={19} />,
+      isActive: currentScreen === 'novedades',
       isEnabled: Boolean(hasSelectedHojaRuta && hasSelectedLugar)
     },
     {
-      id: 'cajones',
-      label: 'Cajones',
+      id: 'retornables',
+      label: 'Retorn.',
       colorClass: 'mod-cajones',
       icon: <Boxes size={19} />,
-      isActive: currentScreen === 'cajones',
+      isActive: currentScreen === 'retornables',
       isEnabled: Boolean(hasSelectedHojaRuta && hasSelectedLugar)
     },
     {
-      id: 'remitos',
-      label: 'Remitos',
+      id: 'firmas',
+      label: 'Firmas',
       colorClass: 'mod-remitos',
-      icon: <FileSignature size={19} />,
-      isActive: currentScreen === 'remitos' || currentScreen === 'scan',
+      icon: <Camera size={19} />,
+      isActive: currentScreen === 'firmas',
       isEnabled: Boolean(hasSelectedHojaRuta && hasSelectedLugar)
     }
   ];
 
   return (
     <nav className="bottom-nav glass">
-      <div className="bottom-nav-inner bottom-nav-6">
+      <div className="bottom-nav-inner bottom-nav-5">
         {navItems.map((item) => {
           const hasDirty = Boolean(dirtyModules[item.id]);
           return (

@@ -1,0 +1,205 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import HojaRutaHeader from '../components/HojaRutaHeader';
+import AlertModal from '../components/AlertModal';
+import { fetchRetornablesHojaRuta } from '../services/api';
+import { cacheRetornables, getCachedRetornables } from '../services/offlineStorage';
+import { getHojaRutaDraft, patchSectionDraft } from '../services/draftStorage';
+import { useAuth } from '../config/AuthContext';
+import { RefreshCw, Plus, Minus, Inbox } from 'lucide-react';
+
+export default function RetornablesPage({ hojaRuta, selectedLugar, onChangeLugar }) {
+  const { user } = useAuth();
+  const [headerInfo, setHeaderInfo] = useState(hojaRuta);
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState(null);
+
+  const loadData = useCallback(async () => {
+    if (!hojaRuta?.Transaccionid || !selectedLugar) return;
+    try {
+      setLoading(true);
+      setErrorMsg(null);
+      let loadedHeader = hojaRuta;
+      let loadedItems = [];
+
+      if (navigator.onLine) {
+        try {
+          const res = await fetchRetornablesHojaRuta(hojaRuta.Transaccionid, selectedLugar);
+          if (res && res.ok) {
+            loadedHeader = res.hoja_ruta || hojaRuta;
+            loadedItems = res.items || [];
+            await cacheRetornables(hojaRuta.Transaccionid, res, selectedLugar);
+          }
+        } catch (apiErr) {
+          console.warn('[RetornablesPage] Error API, usando caché local:', apiErr.message);
+          const cached = await getCachedRetornables(hojaRuta.Transaccionid, selectedLugar);
+          if (cached) {
+            loadedHeader = cached.hoja_ruta || hojaRuta;
+            loadedItems = cached.items || [];
+          } else {
+            throw apiErr;
+          }
+        }
+      } else {
+        const cached = await getCachedRetornables(hojaRuta.Transaccionid, selectedLugar);
+        if (cached) {
+          loadedHeader = cached.hoja_ruta || hojaRuta;
+          loadedItems = cached.items || [];
+        }
+      }
+
+      setHeaderInfo(loadedHeader);
+      const baseItems = (loadedItems || []).map((it, idx) => ({
+        ...it,
+        localKey: `${it.Id_etapa || idx}__${it.id_cliente || idx}`,
+        cajones_entregados: String(it.cajones_entregados ?? 0),
+        cajones_devueltos: String(it.cajones_devueltos ?? 0),
+        pallets_entregados: String(it.pallets_entregados ?? 0),
+        pallets_devueltos: String(it.pallets_devueltos ?? 0)
+      }));
+
+      const draft = getHojaRutaDraft(user?.email, hojaRuta.Transaccionid, selectedLugar).retornables;
+      if (draft?.dirty && Array.isArray(draft.items)) {
+        setItems(draft.items);
+      } else {
+        setItems(baseItems);
+      }
+    } catch (err) {
+      setErrorMsg(err.response?.data?.error || err.message || 'Error al cargar retornables.');
+    } finally {
+      setLoading(false);
+    }
+  }, [hojaRuta, selectedLugar, user?.email]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  useEffect(() => {
+    const onExternalSaved = (e) => {
+      const sameTx = Number(e.detail?.transaccionId) === Number(hojaRuta?.Transaccionid);
+      if (sameTx && Array.isArray(e.detail?.sections) && e.detail.sections.includes('retornables')) {
+        loadData();
+      }
+    };
+    window.addEventListener('dy-draft-saved', onExternalSaved);
+    return () => window.removeEventListener('dy-draft-saved', onExternalSaved);
+  }, [hojaRuta?.Transaccionid, loadData]);
+
+  const updateField = (localKey, field, nextValue) => {
+    const next = items.map((it) => (it.localKey === localKey ? { ...it, [field]: nextValue } : it));
+    setItems(next);
+    if (user?.email && hojaRuta?.Transaccionid && selectedLugar) {
+      patchSectionDraft(
+        user.email,
+        hojaRuta.Transaccionid,
+        'retornables',
+        {
+          lugar: selectedLugar,
+          items: next,
+          dirty: true
+        },
+        selectedLugar
+      );
+    }
+  };
+
+  const renderCounter = (item, field, label, colorClass) => {
+    const val = parseInt(item[field] || '0', 10) || 0;
+    return (
+      <div className={`cajon-counter-box ${colorClass}`}>
+        <span className="cajon-counter-label">{label}</span>
+        <div className="cajon-stepper">
+          <button
+            type="button"
+            aria-label={`Restar ${label} de ${item.Cliente}`}
+            onClick={() => updateField(item.localKey, field, String(Math.max(0, val - 1)))}
+          >
+            <Minus size={16} />
+          </button>
+          <input
+            type="number"
+            min="0"
+            step="1"
+            aria-label={`${label} de ${item.Cliente}`}
+            value={item[field]}
+            onChange={(e) => updateField(item.localKey, field, e.target.value)}
+          />
+          <button
+            type="button"
+            aria-label={`Sumar ${label} de ${item.Cliente}`}
+            onClick={() => updateField(item.localKey, field, String(val + 1))}
+          >
+            <Plus size={16} />
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="module-page page-transition">
+      <HojaRutaHeader
+        hojaRuta={headerInfo}
+        selectedLugar={selectedLugar}
+        onChangeLugar={onChangeLugar}
+      />
+
+      {errorMsg && (
+        <AlertModal
+          isOpen={Boolean(errorMsg)}
+          onClose={() => setErrorMsg(null)}
+          type="error"
+          title="Error"
+          message={errorMsg}
+          confirmText="Entendido"
+        />
+      )}
+
+      {loading ? (
+        <div className="hr-empty-state">
+          <RefreshCw size={28} className="spin" style={{ color: 'var(--dy-blue)' }} />
+          <p>Cargando retornables...</p>
+        </div>
+      ) : items.length === 0 ? (
+        <div className="hr-empty-state">
+          <Inbox size={38} style={{ color: 'var(--text-muted)' }} />
+          <h3>Sin clientes en este lugar</h3>
+          <p>No hay etapas asignadas para registrar cajones o pallets.</p>
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          {items.map((item) => {
+            const diffCaj = (parseInt(item.cajones_entregados || '0', 10) || 0) - (parseInt(item.cajones_devueltos || '0', 10) || 0);
+            const diffPal = (parseInt(item.pallets_entregados || '0', 10) || 0) - (parseInt(item.pallets_devueltos || '0', 10) || 0);
+            return (
+              <div key={item.localKey} className="cajon-card">
+                <div className="cajon-card-header">
+                  <div>
+                    <div className="cajon-client-name">{item.Cliente}</div>
+                    <div className="cajon-client-addr">{item.Lugar_de_Entrega}</div>
+                  </div>
+                  <div className="cajon-badges-col">
+                    <span className={`cajon-diff-pill ${diffCaj === 0 ? 'ok' : 'warn'}`}>
+                      Caj: {diffCaj > 0 ? `+${diffCaj}` : diffCaj}
+                    </span>
+                    <span className={`cajon-diff-pill ${diffPal === 0 ? 'ok' : 'warn'}`}>
+                      Pal: {diffPal > 0 ? `+${diffPal}` : diffPal}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="cajon-counters-grid">
+                  {renderCounter(item, 'cajones_entregados', 'CAJONES ENTREGADOS', 'entregados')}
+                  {renderCounter(item, 'cajones_devueltos', 'CAJONES DEVUELTOS', 'devueltos')}
+                  {renderCounter(item, 'pallets_entregados', 'PALLETS ENTREGADOS', 'pallets-ent')}
+                  {renderCounter(item, 'pallets_devueltos', 'PALLETS DEVUELTOS', 'pallets-dev')}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

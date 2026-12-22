@@ -10,12 +10,9 @@ import AlertModal from './components/AlertModal';
 import OfflineBanner from './components/OfflineBanner';
 import HojasRutaPage from './pages/HojasRutaPage';
 import LugaresPage from './pages/LugaresPage';
-import EntregasPage from './pages/EntregasPage';
-import DevolucionesPage from './pages/DevolucionesPage';
-import CajonesPage from './pages/CajonesPage';
-import ScanHome from './pages/ScanHome';
-import RemitosList from './pages/RemitosList';
-import RemitoDetail from './pages/RemitoDetail';
+import NovedadesPage from './pages/NovedadesPage';
+import RetornablesPage from './pages/RetornablesPage';
+import FirmasPage from './pages/FirmasPage';
 import Login from './pages/Login';
 import AdminLayout from './pages/admin/AdminLayout';
 import AdminDashboard from './pages/admin/AdminDashboard';
@@ -26,9 +23,8 @@ import AdminUsuarios from './pages/admin/AdminUsuarios';
 import AdminAuditoria from './pages/admin/AdminAuditoria';
 import { getDirtySummary } from './services/draftStorage';
 import { saveDraftSection } from './services/draftSaver';
-import { getRemitoValidationRules } from './config/remitosConfig';
 import SaveFab from './components/SaveFab';
-import { RefreshCw, ArrowLeft, AlertTriangle } from 'lucide-react';
+import { RefreshCw, AlertTriangle } from 'lucide-react';
 
 const UNSAVED_REMINDER_SECONDS = Math.max(
   parseInt(import.meta.env.VITE_UNSAVED_REMINDER_SECONDS || '60', 10) || 60,
@@ -36,10 +32,9 @@ const UNSAVED_REMINDER_SECONDS = Math.max(
 );
 
 const SECTION_LABELS = {
-  entregas: 'Entregas',
-  devoluciones: 'Devoluciones',
-  cajones: 'Cajones y Pallets',
-  remitos: 'Remitos'
+  novedades: 'Novedades',
+  retornables: 'Retornables',
+  firmas: 'Firmas'
 };
 
 export default function App() {
@@ -63,17 +58,11 @@ export default function App() {
       return '';
     }
   });
-  const [selectedRemito, setSelectedRemito] = useState(null);
-  const [remitosView, setRemitosView] = useState('scan');
   const [navWarning, setNavWarning] = useState(null);
 
-  // Estado de borradores pendientes y recordatorio automático
   const [dirtySummary, setDirtySummary] = useState({
-    entregas: false,
-    devoluciones: false,
-    cajones: false,
-    remitos: false,
-    entregasUnconfirmed: false,
+    novedades: false,
+    retornables: false,
     anyDirty: false,
     dirtySections: [],
     lastDirtyAt: null
@@ -87,7 +76,6 @@ export default function App() {
   const reminderOverlayRef = useRef(null);
   const savingOverlayRef = useRef(null);
 
-  // Estado del Gestor de Escritorio (sysadmin y logistica)
   const [adminTab, setAdminTab] = useState('dashboard');
   const [adminDetailTxId, setAdminDetailTxId] = useState(null);
 
@@ -96,11 +84,8 @@ export default function App() {
       setDirtySummary(getDirtySummary(user.email, selectedHojaRuta.Transaccionid, selectedLugar));
     } else {
       setDirtySummary({
-        entregas: false,
-        devoluciones: false,
-        cajones: false,
-        remitos: false,
-        entregasUnconfirmed: false,
+        novedades: false,
+        retornables: false,
         anyDirty: false,
         dirtySections: [],
         lastDirtyAt: null
@@ -112,7 +97,6 @@ export default function App() {
     if (!user) {
       setSelectedHojaRuta(null);
       setSelectedLugar('');
-      setSelectedRemito(null);
       setCurrentScreen('hojas_ruta');
       setAdminTab('dashboard');
       setAdminDetailTxId(null);
@@ -133,7 +117,6 @@ export default function App() {
     return () => window.removeEventListener('dy-draft-changed', handleDraftChanged);
   }, [syncDirtySummary]);
 
-  // Temporizador para recordar cambios locales sin confirmar tras N segundos continuos sin actividad del usuario
   useEffect(() => {
     if (
       user?.rol !== 'chofer' ||
@@ -150,15 +133,10 @@ export default function App() {
 
     const resetInactivityTimer = () => {
       if (timerId) clearTimeout(timerId);
-      timerId = setTimeout(() => {
-        setReminderOpen(true);
-      }, UNSAVED_REMINDER_SECONDS * 1000);
+      timerId = setTimeout(() => setReminderOpen(true), UNSAVED_REMINDER_SECONDS * 1000);
     };
 
-    const handleDiscreteActivity = () => {
-      resetInactivityTimer();
-    };
-
+    const handleDiscreteActivity = () => resetInactivityTimer();
     const handleHighFreqActivity = () => {
       const now = Date.now();
       if (now - lastHighFreqResetAt < 300) return;
@@ -172,7 +150,6 @@ export default function App() {
 
     discreteEvents.forEach((evt) => window.addEventListener(evt, handleDiscreteActivity, listenerOpts));
     highFreqEvents.forEach((evt) => window.addEventListener(evt, handleHighFreqActivity, listenerOpts));
-
     resetInactivityTimer();
 
     return () => {
@@ -190,93 +167,39 @@ export default function App() {
     reminderResetTick
   ]);
 
-  // Bloquear scroll del documento y evitar propagación en el fondo difuminado mientras el modal recordatorio o de guardado esté abierto
-  useEffect(() => {
-    if (!reminderOpen && !confirmingAll) return undefined;
-
-    const prevHtmlOverflow = document.documentElement.style.overflow;
-    const prevBodyOverflow = document.body.style.overflow;
-    const prevOverscroll = document.body.style.overscrollBehavior;
-
-    document.documentElement.style.overflow = 'hidden';
-    document.body.style.overflow = 'hidden';
-    document.body.style.overscrollBehavior = 'none';
-
-    const overlays = [reminderOverlayRef.current, savingOverlayRef.current].filter(Boolean);
-    const preventScroll = (e) => {
-      e.preventDefault();
-    };
-    overlays.forEach((el) => {
-      el.addEventListener('wheel', preventScroll, { passive: false });
-      el.addEventListener('touchmove', preventScroll, { passive: false });
-    });
-
-    return () => {
-      document.documentElement.style.overflow = prevHtmlOverflow;
-      document.body.style.overflow = prevBodyOverflow;
-      document.body.style.overscrollBehavior = prevOverscroll;
-      overlays.forEach((el) => {
-        el.removeEventListener('wheel', preventScroll);
-        el.removeEventListener('touchmove', preventScroll);
-      });
-    };
-  }, [reminderOpen, confirmingAll]);
-
   const handleSelectHojaRuta = (hr) => {
     const isNewHr = Number(hr?.Transaccionid) !== Number(selectedHojaRuta?.Transaccionid);
     setSelectedHojaRuta(hr);
-    setSelectedRemito(null);
     setReminderOpen(false);
-
     try {
-      if (hr) {
-        localStorage.setItem('dy_selected_hoja_ruta', JSON.stringify(hr));
-      } else {
-        localStorage.removeItem('dy_selected_hoja_ruta');
-      }
+      if (hr) localStorage.setItem('dy_selected_hoja_ruta', JSON.stringify(hr));
+      else localStorage.removeItem('dy_selected_hoja_ruta');
       if (!hr || isNewHr) {
         setSelectedLugar('');
         localStorage.removeItem('dy_selected_lugar');
       }
     } catch {
-      // Ignorar errores de cuota de almacenamiento
+      // Ignorar errores de cuota
     }
-
-    if (hr) {
-      setCurrentScreen('lugares');
-    }
+    if (hr) setCurrentScreen('lugares');
   };
 
   const handleSelectLugar = (lugarStr) => {
     const cleanLugar = String(lugarStr || '').trim();
     setSelectedLugar(cleanLugar);
-    setSelectedRemito(null);
     setReminderOpen(false);
     try {
-      if (cleanLugar) {
-        localStorage.setItem('dy_selected_lugar', cleanLugar);
-      } else {
-        localStorage.removeItem('dy_selected_lugar');
-      }
+      if (cleanLugar) localStorage.setItem('dy_selected_lugar', cleanLugar);
+      else localStorage.removeItem('dy_selected_lugar');
     } catch {
       // Ignorar errores de cuota
     }
-    if (cleanLugar) {
-      setCurrentScreen('entregas');
-    }
+    if (cleanLugar) setCurrentScreen('novedades');
   };
 
   const handleConfirmAllPending = async () => {
     if (!user?.email || !selectedHojaRuta?.Transaccionid || !selectedLugar) return;
     const sectionsToSave = [...dirtySummary.dirtySections];
-    if (
-      sectionsToSave.length === 0 &&
-      currentScreen === 'entregas' &&
-      !selectedRemito &&
-      dirtySummary.entregasUnconfirmed
-    ) {
-      sectionsToSave.push('entregas');
-    }
     if (sectionsToSave.length === 0) {
       setReminderOpen(false);
       return;
@@ -288,7 +211,6 @@ export default function App() {
       setConfirmingAll(true);
       setReminderErrorMsg(null);
       let anyOfflineQueued = false;
-      let devEmailNotice = '';
 
       for (const sec of sectionsToSave) {
         try {
@@ -296,48 +218,25 @@ export default function App() {
             email: user.email,
             hojaRuta: selectedHojaRuta,
             lugar: selectedLugar,
-            refreshPendingCount,
-            remitoRules: sec === 'remitos' ? getRemitoValidationRules() : undefined
+            refreshPendingCount
           });
-          if (res?.offlineQueued) {
-            anyOfflineQueued = true;
-          }
-          if (sec === 'devoluciones' && res?.notificacionesEmail?.habilitado) {
-            const ne = res.notificacionesEmail;
-            const parts = [];
-            if (ne.enviados > 0) {
-              parts.push(
-                `${ne.enviados} comprobante${ne.enviados === 1 ? '' : 's'} enviado${ne.enviados === 1 ? '' : 's'} por email${ne.modo_prueba ? ' (modo prueba)' : ''}`
-              );
-            }
-            if (ne.omitidos_sin_email > 0) {
-              parts.push(`${ne.omitidos_sin_email} sin email en el sistema`);
-            }
-            if (Array.isArray(ne.errores) && ne.errores.length > 0) {
-              parts.push(`${ne.errores.length} con aviso de envío`);
-            }
-            if (parts.length > 0) {
-              devEmailNotice = ` Comprobante digital: ${parts.join(', ')}.`;
-            }
-          }
+          if (res?.offlineQueued) anyOfflineQueued = true;
         } catch (secErr) {
-          if (sec !== 'remitos') {
-            setSelectedRemito(null);
-          }
           setCurrentScreen(sec);
-          setReminderErrorMsg(secErr?.response?.data?.error || secErr?.message || `Revisá los datos de ${SECTION_LABELS[sec] || sec}.`);
+          setReminderErrorMsg(
+            secErr?.response?.data?.error ||
+              secErr?.message ||
+              `Revisá los datos de ${SECTION_LABELS[sec] || sec}.`
+          );
           return;
         }
       }
 
-      if (sectionsToSave.includes('remitos')) {
-        setSelectedRemito(null);
-      }
       const sectionListText = sectionsToSave.map((s) => SECTION_LABELS[s] || s).join(', ');
       setReminderSuccessMsg(
         anyOfflineQueued
-          ? `Sin conexión al servidor: los cambios (${sectionListText}) se guardaron localmente en la base temporal y se sincronizarán automáticamente.`
-          : `Se confirmaron correctamente los cambios pendientes (${sectionListText}).${devEmailNotice}`
+          ? `Sin conexión al servidor: los cambios (${sectionListText}) se guardaron localmente y se sincronizarán automáticamente.`
+          : `Se confirmaron correctamente los cambios pendientes (${sectionListText}).`
       );
     } finally {
       setConfirmingAll(false);
@@ -354,17 +253,14 @@ export default function App() {
     );
   }
 
-  if (!user) {
-    return <Login />;
-  }
+  if (!user) return <Login />;
 
-  // Gestor de Escritorio exclusivo para sysadmin y logistica
   if (user.rol !== 'chofer') {
     const adminModuleLabels = {
       dashboard: 'Gestor · Dashboard',
       hojas_ruta: 'Gestor · Hojas de Ruta',
-      devoluciones: 'Gestor · Devoluciones',
-      cajones: 'Gestor · Control de Cajones',
+      devoluciones: 'Gestor · Novedades & Motivos',
+      cajones: 'Gestor · Retornables',
       usuarios: 'Gestor · Usuarios',
       auditoria: 'Gestor · Auditoría DB'
     };
@@ -407,10 +303,9 @@ export default function App() {
     );
   }
 
-  // App Mobile PWA exclusiva para Choferes (flujo encadenado: Inicio -> Lugares -> Entregas/Devol/Cajones/Remitos)
   const handleNavigate = (screenId) => {
-    const requiresHojaRuta = ['lugares', 'entregas', 'devoluciones', 'cajones', 'remitos', 'scan'].includes(screenId);
-    const requiresLugar = ['entregas', 'devoluciones', 'cajones', 'remitos', 'scan'].includes(screenId);
+    const requiresHojaRuta = ['lugares', 'novedades', 'retornables', 'firmas'].includes(screenId);
+    const requiresLugar = ['novedades', 'retornables', 'firmas'].includes(screenId);
 
     if (requiresHojaRuta && !selectedHojaRuta) {
       setNavWarning({
@@ -430,32 +325,21 @@ export default function App() {
       return;
     }
 
-    setSelectedRemito(null);
-    if (screenId === 'remitos' || screenId === 'scan') {
-      setRemitosView('scan');
-      setCurrentScreen('remitos');
-      return;
-    }
     setCurrentScreen(screenId);
   };
 
   const showGlobalSaveFab =
     Boolean(selectedHojaRuta?.Transaccionid) &&
     Boolean(selectedLugar) &&
-    (dirtySummary.anyDirty || (currentScreen === 'entregas' && !selectedRemito && dirtySummary.entregasUnconfirmed));
+    dirtySummary.anyDirty;
 
   const mobileScreenLabels = {
     hojas_ruta: 'App Móvil · Inicio (Hojas de Ruta)',
     lugares: 'App Móvil · Lugares de Entrega',
-    entregas: 'App Móvil · Entregas',
-    devoluciones: 'App Móvil · Devoluciones',
-    cajones: 'App Móvil · Cajones y Pallets',
-    remitos: 'App Móvil · Remitos',
-    scan: 'App Móvil · Escáner 1D'
+    novedades: 'App Móvil · Novedades',
+    retornables: 'App Móvil · Retornables',
+    firmas: 'App Móvil · Firmas de Remitos'
   };
-  const currentSugerenciaModule = selectedRemito
-    ? `App Móvil · Detalle Remito ${selectedRemito.finne_Comprobante || ''}`
-    : (mobileScreenLabels[currentScreen] || 'App Móvil Chofer');
 
   return (
     <div className="app-container">
@@ -482,69 +366,34 @@ export default function App() {
         className={`main-content${showGlobalSaveFab ? ' has-fab-clearance' : ''}`}
         style={{ flex: 1, display: 'flex', flexDirection: 'column' }}
       >
-        {selectedRemito ? (
-          <div key="detail" className="page-transition" style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-            <RemitoDetail
-              remito={selectedRemito}
-              hojaRuta={selectedHojaRuta}
-              selectedLugar={selectedLugar}
-              onBack={() => setSelectedRemito(null)}
-              onSaved={() => {
-                setSelectedRemito(null);
-                setCurrentScreen('remitos');
-              }}
-            />
-          </div>
-        ) : currentScreen === 'lugares' ? (
+        {currentScreen === 'lugares' ? (
           <LugaresPage
             key={`lugares-${selectedHojaRuta?.Transaccionid}`}
             hojaRuta={selectedHojaRuta}
             selectedLugar={selectedLugar}
             onSelectLugar={handleSelectLugar}
           />
-        ) : currentScreen === 'entregas' ? (
-          <EntregasPage
-            key={`entregas-${selectedHojaRuta?.Transaccionid}-${selectedLugar}`}
+        ) : currentScreen === 'novedades' ? (
+          <NovedadesPage
+            key={`novedades-${selectedHojaRuta?.Transaccionid}-${selectedLugar}`}
             hojaRuta={selectedHojaRuta}
             selectedLugar={selectedLugar}
             onChangeLugar={() => handleNavigate('lugares')}
           />
-        ) : currentScreen === 'devoluciones' ? (
-          <DevolucionesPage
-            key={`devoluciones-${selectedHojaRuta?.Transaccionid}-${selectedLugar}`}
+        ) : currentScreen === 'retornables' ? (
+          <RetornablesPage
+            key={`retornables-${selectedHojaRuta?.Transaccionid}-${selectedLugar}`}
             hojaRuta={selectedHojaRuta}
             selectedLugar={selectedLugar}
             onChangeLugar={() => handleNavigate('lugares')}
           />
-        ) : currentScreen === 'cajones' ? (
-          <CajonesPage
-            key={`cajones-${selectedHojaRuta?.Transaccionid}-${selectedLugar}`}
+        ) : currentScreen === 'firmas' ? (
+          <FirmasPage
+            key={`firmas-${selectedHojaRuta?.Transaccionid}-${selectedLugar}`}
             hojaRuta={selectedHojaRuta}
             selectedLugar={selectedLugar}
             onChangeLugar={() => handleNavigate('lugares')}
           />
-        ) : currentScreen === 'remitos' ? (
-          remitosView === 'scan' ? (
-            <div key={`scan-${selectedHojaRuta?.Transaccionid}-${selectedLugar}`} className="page-transition">
-              <ScanHome
-                hojaRuta={selectedHojaRuta}
-                selectedLugar={selectedLugar}
-                onChangeLugar={() => handleNavigate('lugares')}
-                onOpenList={() => setRemitosView('list')}
-                onSelectRemito={(remito) => setSelectedRemito(remito)}
-              />
-            </div>
-          ) : (
-            <div key={`remitos-${selectedHojaRuta?.Transaccionid}-${selectedLugar}`} className="page-transition">
-              <RemitosList
-                hojaRuta={selectedHojaRuta}
-                selectedLugar={selectedLugar}
-                onChangeLugar={() => handleNavigate('lugares')}
-                onOpenScan={() => setRemitosView('scan')}
-                onSelectRemito={(remito) => setSelectedRemito(remito)}
-              />
-            </div>
-          )
         ) : (
           <HojasRutaPage
             key="hojas_ruta"
@@ -562,17 +411,14 @@ export default function App() {
         />
       )}
 
-      {!selectedRemito && (
-        <BottomNav
-          currentScreen={currentScreen}
-          onNavigate={handleNavigate}
-          hasSelectedHojaRuta={Boolean(selectedHojaRuta)}
-          hasSelectedLugar={Boolean(selectedLugar)}
-          dirtyModules={dirtySummary}
-        />
-      )}
+      <BottomNav
+        currentScreen={currentScreen}
+        onNavigate={handleNavigate}
+        hasSelectedHojaRuta={Boolean(selectedHojaRuta)}
+        hasSelectedLugar={Boolean(selectedLugar)}
+        dirtyModules={dirtySummary}
+      />
 
-      {/* Modal Recordatorio de Informes sin Confirmar (montado en document.body por encima de todo) */}
       {reminderOpen && typeof document !== 'undefined' && createPortal(
         <div
           ref={reminderOverlayRef}
@@ -595,7 +441,6 @@ export default function App() {
                 Informes sin confirmar
               </h3>
             </div>
-
             <p style={{ margin: '4px 0 12px', fontSize: '0.88rem', color: 'var(--text-main)', lineHeight: 1.45 }}>
               Tenés cambios cargados en{' '}
               <strong>
@@ -603,7 +448,6 @@ export default function App() {
               </strong>{' '}
               que todavía no fueron confirmados en el sistema.
             </p>
-
             <div className="unsaved-modal-actions">
               <button
                 type="button"
@@ -638,7 +482,6 @@ export default function App() {
         message={navWarning?.message || ''}
         confirmText="Entendido"
       />
-
       <AlertModal
         isOpen={Boolean(reminderErrorMsg)}
         onClose={() => setReminderErrorMsg(null)}
@@ -647,7 +490,6 @@ export default function App() {
         message={reminderErrorMsg}
         confirmText="Corregir"
       />
-
       <AlertModal
         isOpen={Boolean(reminderSuccessMsg)}
         onClose={() => setReminderSuccessMsg(null)}
@@ -656,16 +498,11 @@ export default function App() {
         message={reminderSuccessMsg}
         confirmText="Aceptar"
       />
-
-      <HelpChatModal
-        isOpen={isHelpOpen}
-        onClose={() => setIsHelpOpen(false)}
-      />
-
+      <HelpChatModal isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
       <SugerenciaModal
         isOpen={isSugerenciaOpen}
         onClose={() => setIsSugerenciaOpen(false)}
-        currentModule={currentSugerenciaModule}
+        currentModule={mobileScreenLabels[currentScreen] || 'App Móvil Chofer'}
       />
 
       {confirmingAll && typeof document !== 'undefined' && createPortal(

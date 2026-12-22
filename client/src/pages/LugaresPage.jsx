@@ -173,14 +173,14 @@ export default function LugaresPage({
                   </span>
                   <span className="lugar-info-chip">
                     <Package size={12} />
-                    {item.total_productos} prod. · {item.total_unidades} u.
+                    {item.total_novedades ?? 0} nov. · {item.total_firmas ?? 0} fir.
                   </span>
 
                   {hasDirty ? (
                     <span className="lugar-status-pill dirty">Sin confirmar</span>
-                  ) : item.confirmado ? (
+                  ) : Number(item.total_firmas || 0) > 0 ? (
                     <span className="lugar-status-pill confirmed">
-                      <CheckCircle2 size={12} /> Descarga OK
+                      <CheckCircle2 size={12} /> Con firmas
                     </span>
                   ) : null}
                 </div>

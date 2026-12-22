@@ -74,32 +74,6 @@ export function patchSectionDraft(email, transaccionId, section, patch, lugar = 
   dispatchDraftChanged(email, transaccionId, section, lugar);
 }
 
-export function patchRemitoItemDraft(email, transaccionId, remitoId, remitoDraft, lugar = '') {
-  if (!email || !transaccionId || !remitoId) return;
-  const current = getHojaRutaDraft(email, transaccionId, lugar);
-  const prevByRemito = { ...(current.remitos?.byRemitoId || {}) };
-  const key = String(remitoId);
-
-  if (remitoDraft) {
-    prevByRemito[key] = remitoDraft;
-  } else {
-    delete prevByRemito[key];
-  }
-
-  const hasDirty = Object.keys(prevByRemito).length > 0;
-  patchSectionDraft(
-    email,
-    transaccionId,
-    'remitos',
-    {
-      byRemitoId: prevByRemito,
-      dirty: hasDirty,
-      dirtySince: hasDirty ? Date.now() : null
-    },
-    lugar
-  );
-}
-
 export function clearSectionDirty(email, transaccionId, section, uiStateToKeep = {}, lugar = '') {
   if (!email || !transaccionId || !section) return;
   const current = getHojaRutaDraft(email, transaccionId, lugar);
@@ -110,12 +84,6 @@ export function clearSectionDirty(email, transaccionId, section, uiStateToKeep =
     dirtySince: null
   };
 
-  if (prevSec.openLugares !== undefined && cleanedSec.openLugares === undefined) {
-    cleanedSec.openLugares = prevSec.openLugares;
-  }
-  if (prevSec.expandedLugares !== undefined && cleanedSec.expandedLugares === undefined) {
-    cleanedSec.expandedLugares = prevSec.expandedLugares;
-  }
   if (prevSec.expandedClientes !== undefined && cleanedSec.expandedClientes === undefined) {
     cleanedSec.expandedClientes = prevSec.expandedClientes;
   }
@@ -133,37 +101,23 @@ export function clearSectionDirty(email, transaccionId, section, uiStateToKeep =
 
 export function getDirtySummary(email, transaccionId, lugar = '') {
   const draft = getHojaRutaDraft(email, transaccionId, lugar);
-  const entregas = Boolean(draft.entregas?.dirty);
-  const devoluciones = Boolean(draft.devoluciones?.dirty);
-  const cajones = Boolean(draft.cajones?.dirty);
-  const remitos = Boolean(draft.remitos?.dirty);
-  const entregasUnconfirmed = Boolean(draft.entregas?.unconfirmedDb);
+  const novedades = Boolean(draft.novedades?.dirty);
+  const retornables = Boolean(draft.retornables?.dirty);
   const dirtySections = [];
   const dirtyTimes = [];
 
-  if (entregas) {
-    dirtySections.push('entregas');
-    if (draft.entregas?.dirtySince) dirtyTimes.push(draft.entregas.dirtySince);
+  if (novedades) {
+    dirtySections.push('novedades');
+    if (draft.novedades?.dirtySince) dirtyTimes.push(draft.novedades.dirtySince);
   }
-  if (devoluciones) {
-    dirtySections.push('devoluciones');
-    if (draft.devoluciones?.dirtySince) dirtyTimes.push(draft.devoluciones.dirtySince);
-  }
-  if (cajones) {
-    dirtySections.push('cajones');
-    if (draft.cajones?.dirtySince) dirtyTimes.push(draft.cajones.dirtySince);
-  }
-  if (remitos) {
-    dirtySections.push('remitos');
-    if (draft.remitos?.dirtySince) dirtyTimes.push(draft.remitos.dirtySince);
+  if (retornables) {
+    dirtySections.push('retornables');
+    if (draft.retornables?.dirtySince) dirtyTimes.push(draft.retornables.dirtySince);
   }
 
   return {
-    entregas,
-    devoluciones,
-    cajones,
-    remitos,
-    entregasUnconfirmed,
+    novedades,
+    retornables,
     anyDirty: dirtySections.length > 0,
     dirtySections,
     lastDirtyAt: dirtyTimes.length > 0 ? Math.max(...dirtyTimes) : null
@@ -182,12 +136,7 @@ export function getLugaresDirtyMap(email, transaccionId) {
       const raw = localStorage.getItem(k);
       if (!raw) continue;
       const parsed = JSON.parse(raw);
-      const isDirty = Boolean(
-        parsed?.entregas?.dirty ||
-          parsed?.devoluciones?.dirty ||
-          parsed?.cajones?.dirty ||
-          parsed?.remitos?.dirty
-      );
+      const isDirty = Boolean(parsed?.novedades?.dirty || parsed?.retornables?.dirty);
       if (isDirty) {
         const lugarKey = (parsed.lugarLabel || k.slice(prefix.length)).trim().toLowerCase();
         map[lugarKey] = true;

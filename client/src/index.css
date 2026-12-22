@@ -3469,29 +3469,307 @@ body {
   box-shadow: 0 8px 22px rgba(129, 140, 248, 0.42);
 }
 
+.bottom-nav-5 .bottom-nav-btn,
 .bottom-nav-6 .bottom-nav-btn {
   padding: 2px 1px;
 }
 
+.bottom-nav-5 .nav-btn-circle,
 .bottom-nav-6 .nav-btn-circle {
   width: 40px;
   height: 40px;
 }
 
+.bottom-nav-5 .nav-btn-label,
 .bottom-nav-6 .nav-btn-label {
   font-size: 0.65rem;
   letter-spacing: -0.01em;
 }
 
 @media (max-width: 380px) {
+  .bottom-nav-5 .nav-btn-circle,
   .bottom-nav-6 .nav-btn-circle {
     width: 36px;
     height: 36px;
   }
 
+  .bottom-nav-5 .nav-btn-label,
   .bottom-nav-6 .nav-btn-label {
     font-size: 0.6rem;
   }
+}
+
+/* ============================================================================
+   ESTILOS V2.0 — NOVEDADES, RETORNABLES Y FIRMAS
+   ============================================================================ */
+.dev-client-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.dev-client-name {
+  font-size: 0.94rem;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.dev-extra-badge {
+  display: inline-block;
+  margin-top: 2px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.16);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.dev-count-badge {
+  min-width: 26px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: rgba(22, 163, 74, 0.14);
+  color: #15803d;
+  font-size: 0.8rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.dev-client-body {
+  padding: 0 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+
+.dev-empty-products {
+  margin: 4px 0;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.dev-product-card {
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.dev-fields-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dev-stepper {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.dev-stepper button {
+  width: 34px;
+  height: 36px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.dev-stepper input {
+  width: 44px;
+  height: 36px;
+  border: none;
+  text-align: center;
+  font-weight: 700;
+  background: transparent;
+  color: var(--text);
+}
+
+.dev-delete-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  background: rgba(239, 68, 68, 0.08);
+  color: #dc2626;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.dev-type-chip {
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.dev-type-chip.active {
+  background: var(--dy-blue, #0d2c5c);
+  border-color: var(--dy-blue, #0d2c5c);
+  color: #fff;
+}
+
+.dev-actions-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dev-actions-row > button {
+  flex: 1 1 140px;
+}
+
+.dev-add-client-btn {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px dashed var(--dy-blue, #0d2c5c);
+  background: rgba(13, 44, 92, 0.06);
+  color: var(--dy-blue, #0d2c5c);
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.dark-theme .dev-add-client-btn {
+  border-color: #60a5fa;
+  color: #93c5fd;
+  background: rgba(59, 130, 246, 0.12);
+}
+
+.cajon-client-name {
+  font-weight: 800;
+  font-size: 0.94rem;
+  color: var(--text);
+}
+
+.cajon-client-addr {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.cajon-badges-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-end;
+  flex-shrink: 0;
+}
+
+.cajon-diff-pill {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.cajon-diff-pill.ok {
+  background: rgba(22, 163, 74, 0.14);
+  color: #15803d;
+}
+
+.cajon-diff-pill.warn {
+  background: rgba(245, 158, 11, 0.18);
+  color: #b45309;
+}
+
+.cajon-counters-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px 12px 12px;
+}
+
+.cajon-counter-box {
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.cajon-counter-box.entregados,
+.cajon-counter-box.devueltos {
+  border-color: rgba(22, 163, 74, 0.35);
+}
+
+.cajon-counter-box.pallets-ent,
+.cajon-counter-box.pallets-dev {
+  border-color: rgba(217, 119, 6, 0.35);
+}
+
+.cajon-counter-label {
+  display: block;
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+.cajon-stepper {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.cajon-stepper button {
+  width: 34px;
+  height: 36px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.cajon-stepper input {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  text-align: center;
+  font-weight: 800;
+  font-size: 1rem;
 }
 
 .bottom-nav-btn.mod-entregas.ready:not(.active) .nav-btn-circle {

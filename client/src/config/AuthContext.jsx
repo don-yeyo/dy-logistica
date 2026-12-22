@@ -6,9 +6,8 @@ import {
   fetchUsersList,
   uploadFotoRemito,
   syncOfflineBatch,
-  saveEntregasHojaRuta,
-  saveDevolucionesHojaRuta,
-  saveCajonesHojaRuta
+  saveNovedadesHojaRuta,
+  saveRetornablesHojaRuta
 } from '../services/api';
 import { getPendingControls, clearPendingControls } from '../services/offlineStorage';
 import { syncPendingOfflineQueue } from '../services/offlineSync';
@@ -88,9 +87,8 @@ export function AuthProvider({ children }) {
         clearPendingControls,
         uploadFotoRemito,
         syncOfflineBatch,
-        saveEntregasHojaRuta,
-        saveDevolucionesHojaRuta,
-        saveCajonesHojaRuta
+        saveNovedadesHojaRuta,
+        saveRetornablesHojaRuta
       });
       if (syncedIds.length > 0) {
         console.log(`✔ [Sync] ${syncedIds.length} operaciones offline sincronizadas con éxito.`);

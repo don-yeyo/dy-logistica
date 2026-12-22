@@ -1,16 +1,13 @@
 import { openDB } from 'idb';
 
 const DB_NAME = 'dy_logistica_offline_db';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 
 function buildLugarCacheKey(transaccionId, lugar = '') {
   const cleanLugar = String(lugar || '').trim().toLowerCase();
   return cleanLugar ? `${Number(transaccionId)}::${cleanLugar}` : Number(transaccionId);
 }
 
-/**
- * Inicializa la base de datos IndexedDB local.
- */
 export async function initOfflineDB() {
   return openDB(DB_NAME, DB_VERSION, {
     upgrade(db) {
@@ -27,22 +24,18 @@ export async function initOfflineDB() {
       if (!db.objectStoreNames.contains('lugares_cache')) {
         db.createObjectStore('lugares_cache', { keyPath: 'Transaccionid' });
       }
-      if (!db.objectStoreNames.contains('entregas_cache')) {
-        db.createObjectStore('entregas_cache', { keyPath: 'Transaccionid' });
+      if (!db.objectStoreNames.contains('novedades_cache')) {
+        db.createObjectStore('novedades_cache', { keyPath: 'Transaccionid' });
       }
-      if (!db.objectStoreNames.contains('devoluciones_cache')) {
-        db.createObjectStore('devoluciones_cache', { keyPath: 'Transaccionid' });
+      if (!db.objectStoreNames.contains('retornables_cache')) {
+        db.createObjectStore('retornables_cache', { keyPath: 'Transaccionid' });
       }
-      if (!db.objectStoreNames.contains('cajones_cache')) {
-        db.createObjectStore('cajones_cache', { keyPath: 'Transaccionid' });
+      if (!db.objectStoreNames.contains('firmas_cache')) {
+        db.createObjectStore('firmas_cache', { keyPath: 'Transaccionid' });
       }
     }
   });
 }
-
-// ============================================================================
-// CACHÉ DE HOJAS DE RUTA, ENTREGAS, DEVOLUCIONES Y CAJONES
-// ============================================================================
 
 export async function cacheHojasRuta(hojasList) {
   try {
@@ -87,157 +80,81 @@ export async function getCachedLugares(transaccionId) {
   }
 }
 
-export async function cacheEntregas(transaccionId, payload, lugar = '') {
+export async function cacheNovedades(transaccionId, payload, lugar = '') {
   try {
     const db = await initOfflineDB();
-    await db.put('entregas_cache', {
+    await db.put('novedades_cache', {
       ...payload,
       Transaccionid: buildLugarCacheKey(transaccionId, lugar)
     });
   } catch (error) {
-    console.warn('[OfflineDB] Error al cachear entregas:', error);
+    console.warn('[OfflineDB] Error al cachear novedades:', error);
   }
 }
 
-export async function getCachedEntregas(transaccionId, lugar = '') {
+export async function getCachedNovedades(transaccionId, lugar = '') {
   try {
     const db = await initOfflineDB();
-    return await db.get('entregas_cache', buildLugarCacheKey(transaccionId, lugar));
+    return await db.get('novedades_cache', buildLugarCacheKey(transaccionId, lugar));
   } catch (error) {
-    console.warn('[OfflineDB] Error al leer entregas cacheadas:', error);
+    console.warn('[OfflineDB] Error al leer novedades cacheadas:', error);
     return null;
   }
 }
 
-export async function cacheDevoluciones(transaccionId, payload, lugar = '') {
+export async function cacheRetornables(transaccionId, payload, lugar = '') {
   try {
     const db = await initOfflineDB();
-    await db.put('devoluciones_cache', {
+    await db.put('retornables_cache', {
       ...payload,
       Transaccionid: buildLugarCacheKey(transaccionId, lugar)
     });
   } catch (error) {
-    console.warn('[OfflineDB] Error al cachear devoluciones:', error);
+    console.warn('[OfflineDB] Error al cachear retornables:', error);
   }
 }
 
-export async function getCachedDevoluciones(transaccionId, lugar = '') {
+export async function getCachedRetornables(transaccionId, lugar = '') {
   try {
     const db = await initOfflineDB();
-    return await db.get('devoluciones_cache', buildLugarCacheKey(transaccionId, lugar));
+    return await db.get('retornables_cache', buildLugarCacheKey(transaccionId, lugar));
   } catch (error) {
-    console.warn('[OfflineDB] Error al leer devoluciones cacheadas:', error);
+    console.warn('[OfflineDB] Error al leer retornables cacheados:', error);
     return null;
   }
 }
 
-export async function cacheCajones(transaccionId, payload, lugar = '') {
+export async function cacheFirmasEtapa(transaccionId, payload, lugar = '') {
   try {
     const db = await initOfflineDB();
-    await db.put('cajones_cache', {
+    await db.put('firmas_cache', {
       ...payload,
       Transaccionid: buildLugarCacheKey(transaccionId, lugar)
     });
   } catch (error) {
-    console.warn('[OfflineDB] Error al cachear cajones:', error);
+    console.warn('[OfflineDB] Error al cachear firmas:', error);
   }
 }
 
-export async function getCachedCajones(transaccionId, lugar = '') {
+export async function getCachedFirmasEtapa(transaccionId, lugar = '') {
   try {
     const db = await initOfflineDB();
-    return await db.get('cajones_cache', buildLugarCacheKey(transaccionId, lugar));
+    return await db.get('firmas_cache', buildLugarCacheKey(transaccionId, lugar));
   } catch (error) {
-    console.warn('[OfflineDB] Error al leer cajones cacheados:', error);
+    console.warn('[OfflineDB] Error al leer firmas cacheadas:', error);
     return null;
   }
 }
 
-// ============================================================================
-// CACHÉ DE REMITOS Y COLA OFFLINE UNIFICADA
-// ============================================================================
-
-export async function cacheRemitos(remitosList) {
-  try {
-    const db = await initOfflineDB();
-    const tx = db.transaction('remitos_cache', 'readwrite');
-    await tx.store.clear();
-    for (const remito of remitosList) {
-      await tx.store.put(remito);
-    }
-    await tx.done;
-    console.log(`[OfflineDB] ${remitosList.length} remitos guardados en caché local.`);
-  } catch (error) {
-    console.warn('[OfflineDB] Error al guardar caché de remitos:', error);
-  }
-}
-
-export async function getCachedRemitos() {
-  try {
-    const db = await initOfflineDB();
-    return await db.getAll('remitos_cache');
-  } catch (error) {
-    console.warn('[OfflineDB] Error al leer caché de remitos:', error);
-    return [];
-  }
-}
-
-export async function upsertCachedRemito(remito) {
-  if (!remito || !remito.id) return;
-  try {
-    const db = await initOfflineDB();
-    const existing = await db.get('remitos_cache', remito.id);
-    await db.put('remitos_cache', existing ? { ...existing, ...remito } : remito);
-  } catch (error) {
-    console.warn('[OfflineDB] Error al actualizar remito en caché:', error);
-  }
-}
-
-export async function searchCachedRemitoByCode(code) {
-  try {
-    const all = await getCachedRemitos();
-    const strCode = String(code).trim().toLowerCase();
-    const found = all.find(r =>
-      String(r.finne_transaccionID) === strCode ||
-      String(r.finne_Comprobante || '').toLowerCase() === strCode ||
-      String(r.id) === strCode
-    );
-    return found || null;
-  } catch (error) {
-    console.warn('[OfflineDB] Error al buscar remito en caché:', error);
-    return null;
-  }
-}
-
-/**
- * Encola una operación realizada sin conexión para sincronización posterior.
- * Soporta op_type: 'remito' | 'entregas' | 'devoluciones' | 'cajones'
- */
 export async function queuePendingControl(controlPayload) {
   try {
     const db = await initOfflineDB();
     const item = {
-      op_type: controlPayload.op_type || 'remito',
+      op_type: controlPayload.op_type || 'firma_v2',
       ...controlPayload,
       queued_at: new Date().toISOString()
     };
     const queueId = await db.add('pending_controls', item);
-
-    // Actualizar caché local inmediata según el tipo de operación
-    if (item.op_type === 'remito' && controlPayload.remito_id) {
-      const cached = await db.get('remitos_cache', controlPayload.remito_id);
-      if (cached) {
-        cached.ejemplar = controlPayload.ejemplar || 'ORIGINAL';
-        cached.estado_firma = controlPayload.estado_firma;
-        cached.tipo_documento = controlPayload.tipo_documento;
-        cached.observaciones = controlPayload.observaciones;
-        cached.firma_digital_base64 = controlPayload.firma_digital_base64 || cached.firma_digital_base64;
-        cached.sincronizado_offline = 1;
-        await db.put('remitos_cache', cached);
-      }
-    }
-
-    console.log(`[OfflineDB] Operación offline (${item.op_type}) encolada con ID ${queueId}.`);
     return queueId;
   } catch (error) {
     console.error('[OfflineDB] Error al encolar operación offline:', error);
@@ -267,7 +184,6 @@ export async function clearPendingControls(queueIds = null) {
       }
       await tx.done;
     }
-    console.log('[OfflineDB] Cola de pendientes limpiada.');
   } catch (error) {
     console.warn('[OfflineDB] Error al limpiar cola de pendientes:', error);
   }

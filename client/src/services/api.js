@@ -10,7 +10,6 @@ const api = axios.create({
   timeout: API_TIMEOUT_MS
 });
 
-// Interceptor de Peticiones: inyecta email de usuario identificado
 api.interceptors.request.use(
   (config) => {
     const userEmail = localStorage.getItem('dy_user_email');
@@ -22,7 +21,6 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Interceptor de Respuestas: manejo de errores comunes
 api.interceptors.response.use(
   (response) => response,
   (error) => {
@@ -33,105 +31,65 @@ api.interceptors.response.use(
   }
 );
 
+// ============================================================================
+// AUTH
+// ============================================================================
 
-/**
- * Obtener datos del chofer/usuario logueado
- */
 export async function fetchCurrentUser() {
   const { data } = await api.get('/auth/me');
   return data;
 }
 
-/**
- * Listar usuarios (para selector en desarrollo)
- */
 export async function fetchUsersList() {
   const { data } = await api.get('/auth/users');
   return data;
 }
 
-/**
- * Sección 4.2: Obtener listado de hojas de ruta asignadas (HOJAS_DE_RUTA_A_ENTREGAR)
- */
+// ============================================================================
+// HOJAS DE RUTA, LUGARES, NOVEDADES Y RETORNABLES (V2.0)
+// ============================================================================
+
 export async function fetchHojasDeRuta(params = {}) {
   const { data } = await api.get('/hojas-ruta', { params });
   return data;
 }
 
-/**
- * Paso 2 del wizard: Obtener lugares de entrega únicos de una hoja de ruta
- */
 export async function fetchLugaresHojaRuta(transaccionId) {
   const { data } = await api.get(`/hojas-ruta/${transaccionId}/lugares`);
   return data;
 }
 
-/**
- * Sección 4.2.1: Obtener ítems a entregar (consolidados por producto si se indica lugar)
- */
-export async function fetchEntregasHojaRuta(transaccionId, lugar = '') {
-  const { data } = await api.get(`/hojas-ruta/${transaccionId}/entregas`, {
+export async function fetchNovedadesHojaRuta(transaccionId, lugar = '') {
+  const { data } = await api.get(`/hojas-ruta/${transaccionId}/novedades`, {
     params: lugar ? { lugar } : {}
   });
   return data;
 }
 
-/**
- * Sección 4.2.1: Guardar confirmación de descarga
- */
-export async function saveEntregasHojaRuta(transaccionId, items, lugar = null) {
-  const { data } = await api.put(`/hojas-ruta/${transaccionId}/entregas`, {
+export async function saveNovedadesHojaRuta(transaccionId, payload) {
+  const { data } = await api.post(`/hojas-ruta/${transaccionId}/novedades`, payload);
+  return data;
+}
+
+export async function fetchRetornablesHojaRuta(transaccionId, lugar = '') {
+  const { data } = await api.get(`/hojas-ruta/${transaccionId}/retornables`, {
+    params: lugar ? { lugar } : {}
+  });
+  return data;
+}
+
+export async function saveRetornablesHojaRuta(transaccionId, items, lugar = null) {
+  const { data } = await api.post(`/hojas-ruta/${transaccionId}/retornables`, {
     items,
     ...(lugar ? { lugar } : {})
   });
   return data;
 }
 
-/**
- * Sección 4.2.2: Obtener devoluciones (HOJA_DE_RUTA_DEVOLUCIONES) y catálogos
- */
-export async function fetchDevolucionesHojaRuta(transaccionId, lugar = '') {
-  const { data } = await api.get(`/hojas-ruta/${transaccionId}/devoluciones`, {
-    params: lugar ? { lugar } : {}
-  });
-  return data;
-}
+// ============================================================================
+// REMITOS Y FIRMAS CON GPS (V2.0)
+// ============================================================================
 
-/**
- * Sección 4.2.2: Guardar / actualizar REMITO_DEVOLUCIONES y REMITO_DEVOLUCIONES_ITEMS
- */
-export async function saveDevolucionesHojaRuta(transaccionId, clientes, lugar = null) {
-  const { data } = await api.post(`/hojas-ruta/${transaccionId}/devoluciones`, {
-    clientes,
-    ...(lugar ? { lugar } : {})
-  });
-  return data;
-}
-
-/**
- * Sección 4.2.3: Obtener movimientos de cajones y pallets por hoja de ruta y lugar
- */
-export async function fetchCajonesHojaRuta(transaccionId, lugar = '') {
-  const { data } = await api.get(`/hojas-ruta/${transaccionId}/cajones`, {
-    params: lugar ? { lugar } : {}
-  });
-  return data;
-}
-
-/**
- * Sección 4.2.3: Guardar entrega y devolución de cajones y pallets
- */
-export async function saveCajonesHojaRuta(transaccionId, items, lugar = null) {
-  const { data } = await api.post(`/hojas-ruta/${transaccionId}/cajones`, {
-    items,
-    ...(lugar ? { lugar } : {})
-  });
-  return data;
-}
-
-/**
- * Buscar remito por código de barras 1D (TransaccionId o Comprobante)
- */
 export async function searchRemitoByCode(code) {
   const { data } = await api.get('/remitos/buscar', {
     params: { transaccion_id: code }
@@ -139,33 +97,6 @@ export async function searchRemitoByCode(code) {
   return data;
 }
 
-/**
- * Obtener remitos del chofer (con filtros opcionales de hoja de ruta y búsqueda)
- */
-export async function fetchMisRemitos(params = {}) {
-  const { data } = await api.get('/remitos/mis-remitos', { params });
-  return data;
-}
-
-/**
- * Obtener lista de viajes/hojas de ruta asignadas (resumen de remitos)
- */
-export async function fetchViajes(params = {}) {
-  const { data } = await api.get('/remitos/viajes', { params });
-  return data;
-}
-
-/**
- * Guardar control de firma de un remito
- */
-export async function submitControlRemito(remitoId, payload) {
-  const { data } = await api.put(`/remitos/${remitoId}/control`, payload);
-  return data;
-}
-
-/**
- * Subir fotografía tomada por el chofer
- */
 export async function uploadFotoRemito(formData) {
   const { data } = await api.post('/remitos/upload-foto', formData, {
     headers: {
@@ -175,9 +106,28 @@ export async function uploadFotoRemito(formData) {
   return data;
 }
 
-/**
- * Sincronizar lote de controles guardados offline
- */
+export async function fetchFirmasEtapa(transaccionId, lugar = '') {
+  const { data } = await api.get(`/remitos/firmas-etapa/${transaccionId}`, {
+    params: lugar ? { lugar } : {}
+  });
+  return data;
+}
+
+export async function createFirmaRemito(payload) {
+  const { data } = await api.post('/remitos/firmas', payload);
+  return data;
+}
+
+export async function updateFirmaRemito(firmaId, payload) {
+  const { data } = await api.patch(`/remitos/firmas/${firmaId}`, payload);
+  return data;
+}
+
+export async function deleteFirmaRemito(firmaId) {
+  const { data } = await api.delete(`/remitos/firmas/${firmaId}`);
+  return data;
+}
+
 export async function syncOfflineBatch(items) {
   const { data } = await api.post('/remitos/sync-offline', { items });
   return data;
@@ -202,13 +152,23 @@ export async function fetchAdminHojaRutaDetalle(transaccionId) {
   return data;
 }
 
-export async function fetchAdminDevoluciones(params = {}) {
-  const { data } = await api.get('/admin/devoluciones', { params });
+export async function fetchAdminNovedades(params = {}) {
+  const { data } = await api.get('/admin/novedades', { params });
   return data;
 }
 
-export async function fetchAdminCajones(params = {}) {
-  const { data } = await api.get('/admin/cajones', { params });
+export async function fetchAdminMotivosNovedades() {
+  const { data } = await api.get('/admin/motivos-novedades');
+  return data;
+}
+
+export async function updateAdminMotivoNovedad(codigo, payload) {
+  const { data } = await api.put(`/admin/motivos-novedades/${codigo}`, payload);
+  return data;
+}
+
+export async function fetchAdminRetornables(params = {}) {
+  const { data } = await api.get('/admin/retornables', { params });
   return data;
 }
 
@@ -243,7 +203,7 @@ export async function fetchAdminAuditoria(params = {}) {
 }
 
 // ============================================================================
-// SUGERENCIAS DE MEJORA DEL SISTEMA (/api/sugerencias)
+// SUGERENCIAS DE MEJORA (/api/sugerencias)
 // ============================================================================
 
 export async function enviarSugerencia(payload) {
