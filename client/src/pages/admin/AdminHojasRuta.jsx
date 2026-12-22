@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { fetchAdminHojasRuta, fetchAdminHojaRutaDetalle } from '../../services/api';
 import AdminPagination from './AdminPagination';
-import { Search, Eye, X, Truck, CheckCircle2, RotateCcw, Package } from 'lucide-react';
+import { Search, Eye, X, Truck, RotateCcw, Package, FileSignature, MapPin } from 'lucide-react';
 
 const DEFAULT_PAGE_SIZE = Number(import.meta.env.VITE_ADMIN_PAGE_SIZE || 15);
 
@@ -13,14 +13,15 @@ export default function AdminHojasRuta({ initialTransaccionId, onClearInitialTra
   const [q, setQ] = useState('');
   const [fechaDesde, setFechaDesde] = useState('');
   const [fechaHasta, setFechaHasta] = useState('');
-  const [estadoDescarga, setEstadoDescarga] = useState('');
+  const [filtro, setFiltro] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [pagination, setPagination] = useState({ page: 1, page_size: DEFAULT_PAGE_SIZE, total: 0, total_pages: 1 });
 
   const [detail, setDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [detailTab, setDetailTab] = useState('entregas');
+  const [detailTab, setDetailTab] = useState('novedades');
+  const [lightboxUrl, setLightboxUrl] = useState(null);
 
   const loadList = useCallback(async (overrides = {}) => {
     try {
@@ -28,25 +29,22 @@ export default function AdminHojasRuta({ initialTransaccionId, onClearInitialTra
       setError(null);
       const nextPage = overrides.page !== undefined ? overrides.page : page;
       const nextSize = overrides.pageSize !== undefined ? overrides.pageSize : pageSize;
-      const params = {
+      const res = await fetchAdminHojasRuta({
         q: overrides.q !== undefined ? overrides.q : q,
         fecha_desde: overrides.fecha_desde !== undefined ? overrides.fecha_desde : fechaDesde,
         fecha_hasta: overrides.fecha_hasta !== undefined ? overrides.fecha_hasta : fechaHasta,
-        estado_descarga: overrides.estado_descarga !== undefined ? overrides.estado_descarga : estadoDescarga,
+        filtro: overrides.filtro !== undefined ? overrides.filtro : filtro,
         page: nextPage,
         page_size: nextSize
-      };
-      const res = await fetchAdminHojasRuta(params);
+      });
       setHojasRuta(res.hojas_ruta || []);
-      if (res.pagination) {
-        setPagination(res.pagination);
-      }
+      if (res.pagination) setPagination(res.pagination);
     } catch (err) {
       setError(err.response?.data?.error || 'Error al cargar hojas de ruta.');
     } finally {
       setLoading(false);
     }
-  }, [q, fechaDesde, fechaHasta, estadoDescarga, page, pageSize]);
+  }, [q, fechaDesde, fechaHasta, filtro, page, pageSize]);
 
   useEffect(() => {
     loadList();
@@ -55,7 +53,7 @@ export default function AdminHojasRuta({ initialTransaccionId, onClearInitialTra
   const openDetail = useCallback(async (transaccionId) => {
     try {
       setDetailLoading(true);
-      setDetailTab('entregas');
+      setDetailTab('novedades');
       const res = await fetchAdminHojaRutaDetalle(transaccionId);
       setDetail(res);
     } catch (err) {
@@ -82,9 +80,9 @@ export default function AdminHojasRuta({ initialTransaccionId, onClearInitialTra
     setQ('');
     setFechaDesde('');
     setFechaHasta('');
-    setEstadoDescarga('');
+    setFiltro('');
     setPage(1);
-    loadList({ q: '', fecha_desde: '', fecha_hasta: '', estado_descarga: '', page: 1 });
+    loadList({ q: '', fecha_desde: '', fecha_hasta: '', filtro: '', page: 1 });
   };
 
   return (
@@ -100,37 +98,15 @@ export default function AdminHojasRuta({ initialTransaccionId, onClearInitialTra
             className="admin-input"
           />
         </div>
-        <input
-          type="date"
-          value={fechaDesde}
-          onChange={(e) => setFechaDesde(e.target.value)}
-          className="admin-input"
-          title="Fecha desde"
-        />
-        <input
-          type="date"
-          value={fechaHasta}
-          onChange={(e) => setFechaHasta(e.target.value)}
-          className="admin-input"
-          title="Fecha hasta"
-        />
-        <select
-          value={estadoDescarga}
-          onChange={(e) => setEstadoDescarga(e.target.value)}
-          className="admin-input"
-        >
-          <option value="">Todos los estados</option>
-          <option value="pendiente">Pendiente (0%)</option>
-          <option value="parcial">Parcial (En curso)</option>
-          <option value="completa">Completa (100%)</option>
-          <option value="con_diferencias">Con diferencias</option>
+        <input type="date" value={fechaDesde} onChange={(e) => setFechaDesde(e.target.value)} className="admin-input" />
+        <input type="date" value={fechaHasta} onChange={(e) => setFechaHasta(e.target.value)} className="admin-input" />
+        <select value={filtro} onChange={(e) => setFiltro(e.target.value)} className="admin-input">
+          <option value="">Todas</option>
+          <option value="con_novedades">Con novedades</option>
+          <option value="con_firmas">Con firmas</option>
         </select>
-        <button type="submit" className="admin-btn admin-btn-primary">
-          Filtrar
-        </button>
-        <button type="button" className="admin-btn admin-btn-ghost" onClick={handleReset}>
-          Limpiar
-        </button>
+        <button type="submit" className="admin-btn admin-btn-primary">Filtrar</button>
+        <button type="button" className="admin-btn admin-btn-ghost" onClick={handleReset}>Limpiar</button>
       </form>
 
       {error && <div className="admin-alert admin-alert-error">{error}</div>}
@@ -146,68 +122,53 @@ export default function AdminHojasRuta({ initialTransaccionId, onClearInitialTra
                 <th>Chofer / Transporte</th>
                 <th>Vehículo</th>
                 <th>Paradas</th>
-                <th>Confirmados</th>
-                <th>Diferencias</th>
+                <th>Novedades</th>
+                <th>Firmas</th>
                 <th></th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr>
-                  <td colSpan={9} className="admin-empty-cell">Cargando hojas de ruta...</td>
-                </tr>
+                <tr><td colSpan={9} className="admin-empty-cell">Cargando hojas de ruta...</td></tr>
               ) : hojasRuta.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="admin-empty-cell">No se encontraron hojas de ruta con esos filtros.</td>
-                </tr>
+                <tr><td colSpan={9} className="admin-empty-cell">No se encontraron hojas de ruta con esos filtros.</td></tr>
               ) : (
-                hojasRuta.map((hr) => {
-                  const total = Number(hr.total_items || 0);
-                  const conf = Number(hr.items_confirmados || 0);
-                  const pct = total > 0 ? Math.round((conf / total) * 100) : 0;
-                  return (
-                    <tr key={hr.Transaccionid}>
-                      <td>
-                        <strong>{hr.Hoja_de_ruta}</strong>
-                        <div className="admin-muted-text" style={{ fontSize: '0.75rem' }}>
-                          Tx #{hr.Transaccionid}
-                        </div>
-                      </td>
-                      <td>{hr.Fecha ? String(hr.Fecha).slice(0, 10) : '—'}</td>
-                      <td>{hr.Viaje || '—'}</td>
-                      <td>
-                        <div>{hr.Chofer || 'Sin asignar'}</div>
-                        <small className="admin-muted-text">{hr.Transporte || ''}</small>
-                      </td>
-                      <td>
-                        {[hr.Patente_camion, hr.Patente_acoplado].filter(Boolean).join(' / ') || '—'}
-                      </td>
-                      <td>{hr.total_paradas}</td>
-                      <td>
-                        <span className={`admin-badge ${pct === 100 ? 'admin-badge-green' : pct > 0 ? 'admin-badge-blue' : 'admin-badge-gray'}`}>
-                          {conf}/{total} ({pct}%)
-                        </span>
-                      </td>
-                      <td>
-                        {Number(hr.items_con_diferencia || 0) > 0 ? (
-                          <span className="admin-badge admin-badge-amber">{hr.items_con_diferencia}</span>
-                        ) : (
-                          '0'
-                        )}
-                      </td>
-                      <td>
-                        <button
-                          type="button"
-                          className="admin-btn admin-btn-sm admin-btn-secondary"
-                          onClick={() => openDetail(hr.Transaccionid)}
-                        >
-                          <Eye size={15} />
-                          <span>Detalle</span>
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })
+                hojasRuta.map((hr) => (
+                  <tr key={hr.Transaccionid}>
+                    <td>
+                      <strong>{hr.Hoja_de_ruta}</strong>
+                      <div className="admin-muted-text" style={{ fontSize: '0.75rem' }}>Tx #{hr.Transaccionid}</div>
+                    </td>
+                    <td>{hr.Fecha ? String(hr.Fecha).slice(0, 10) : '—'}</td>
+                    <td>{hr.Viaje || '—'}</td>
+                    <td>
+                      <div>{hr.Chofer || 'Sin asignar'}</div>
+                      <small className="admin-muted-text">{hr.Transporte || ''}</small>
+                    </td>
+                    <td>{[hr.Patente_camion, hr.Patente_acoplado].filter(Boolean).join(' / ') || '—'}</td>
+                    <td>{hr.total_paradas}</td>
+                    <td>
+                      <span className={`admin-badge ${Number(hr.total_novedades || 0) > 0 ? 'admin-badge-amber' : 'admin-badge-gray'}`}>
+                        {hr.total_novedades ?? 0}
+                      </span>
+                    </td>
+                    <td>
+                      <span className={`admin-badge ${Number(hr.total_firmas || 0) > 0 ? 'admin-badge-green' : 'admin-badge-gray'}`}>
+                        {hr.total_firmas ?? 0}
+                      </span>
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="admin-btn admin-btn-sm admin-btn-secondary"
+                        onClick={() => openDetail(hr.Transaccionid)}
+                      >
+                        <Eye size={15} />
+                        <span>Detalle</span>
+                      </button>
+                    </td>
+                  </tr>
+                ))
               )}
             </tbody>
           </table>
@@ -224,7 +185,6 @@ export default function AdminHojasRuta({ initialTransaccionId, onClearInitialTra
         />
       </div>
 
-      {/* Modal de Detalle */}
       {(detail || detailLoading) && (
         <div className="admin-modal-backdrop" onClick={() => setDetail(null)}>
           <div className="admin-modal admin-modal-xl" onClick={(e) => e.stopPropagation()}>
@@ -250,123 +210,99 @@ export default function AdminHojasRuta({ initialTransaccionId, onClearInitialTra
 
             {detailLoading ? (
               <div className="admin-modal-body" style={{ padding: '40px', textAlign: 'center' }}>
-                Cargando seguimiento completo...
+                Cargando seguimiento V2.0...
               </div>
             ) : (
               <>
                 <div className="admin-tabs">
-                  <button
-                    type="button"
-                    className={`admin-tab ${detailTab === 'entregas' ? 'active' : ''}`}
-                    onClick={() => setDetailTab('entregas')}
-                  >
-                    <CheckCircle2 size={16} />
-                    <span>Entregas ({detail?.entregas?.length || 0})</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`admin-tab ${detailTab === 'devoluciones' ? 'active' : ''}`}
-                    onClick={() => setDetailTab('devoluciones')}
-                  >
+                  <button type="button" className={`admin-tab ${detailTab === 'novedades' ? 'active' : ''}`} onClick={() => setDetailTab('novedades')}>
                     <RotateCcw size={16} />
-                    <span>Devoluciones ({detail?.devoluciones?.length || 0})</span>
+                    <span>Novedades ({detail?.novedades?.length || 0})</span>
                   </button>
-                  <button
-                    type="button"
-                    className={`admin-tab ${detailTab === 'cajones' ? 'active' : ''}`}
-                    onClick={() => setDetailTab('cajones')}
-                  >
+                  <button type="button" className={`admin-tab ${detailTab === 'retornables' ? 'active' : ''}`} onClick={() => setDetailTab('retornables')}>
                     <Package size={16} />
-                    <span>Cajones ({detail?.cajones?.length || 0})</span>
+                    <span>Retornables ({detail?.retornables?.length || 0})</span>
+                  </button>
+                  <button type="button" className={`admin-tab ${detailTab === 'firmas' ? 'active' : ''}`} onClick={() => setDetailTab('firmas')}>
+                    <FileSignature size={16} />
+                    <span>Firmas ({detail?.firmas?.length || 0})</span>
                   </button>
                 </div>
 
                 <div className="admin-modal-body">
-                  {detailTab === 'entregas' && (
-                    <div className="admin-table-wrap">
-                      <table className="admin-table">
-                        <thead>
-                          <tr>
-                            <th>Lugar de Entrega / Cliente</th>
-                            <th>Remito</th>
-                            <th>Producto</th>
-                            <th>Remitido</th>
-                            <th>Entregado</th>
-                            <th>Estado</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {(detail?.entregas || []).length === 0 ? (
-                            <tr>
-                              <td colSpan={6} className="admin-empty-cell">Sin ítems de entrega.</td>
-                            </tr>
-                          ) : (
-                            detail.entregas.map((item) => {
-                              const confirmado = item.Entregado !== null && item.Entregado !== undefined;
-                              const diff = confirmado && Number(item.Entregado) !== Number(item.Remitido);
-                              return (
-                                <tr key={item.Hojarutaitemid}>
-                                  <td>
-                                    <div>{item.Lugar_de_Entrega || '—'}</div>
-                                    <small className="admin-muted-text">{item.Cliente || ''}</small>
-                                  </td>
-                                  <td>{item.Remito || '—'}</td>
-                                  <td>{item.Producto || '—'}</td>
-                                  <td>{item.Remitido}</td>
-                                  <td>
-                                    <strong>{confirmado ? item.Entregado : '—'}</strong>
-                                  </td>
-                                  <td>
-                                    {!confirmado ? (
-                                      <span className="admin-badge admin-badge-gray">Pendiente</span>
-                                    ) : diff ? (
-                                      <span className="admin-badge admin-badge-amber">Con diferencia</span>
-                                    ) : (
-                                      <span className="admin-badge admin-badge-green">Confirmada</span>
-                                    )}
-                                  </td>
-                                </tr>
-                              );
-                            })
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-
-                  {detailTab === 'devoluciones' && (
+                  {detailTab === 'novedades' && (
                     <div className="admin-table-wrap">
                       <table className="admin-table">
                         <thead>
                           <tr>
                             <th>Lugar / Cliente</th>
                             <th>Producto</th>
-                            <th>Cantidad</th>
-                            <th>Vencimiento</th>
+                            <th>Cant.</th>
                             <th>Motivo</th>
                             <th>Tipo</th>
+                            <th>Remito</th>
                           </tr>
                         </thead>
                         <tbody>
-                          {(detail?.devoluciones || []).length === 0 ? (
-                            <tr>
-                              <td colSpan={6} className="admin-empty-cell">
-                                No hay devoluciones registradas para esta hoja de ruta.
-                              </td>
-                            </tr>
+                          {(detail?.novedades || []).length === 0 ? (
+                            <tr><td colSpan={6} className="admin-empty-cell">No hay novedades registradas.</td></tr>
                           ) : (
-                            detail.devoluciones.map((d) => (
-                              <tr key={d.id_remito_devoluciones_item}>
+                            detail.novedades.map((n) => (
+                              <tr key={n.NovedadId}>
                                 <td>
-                                  <div>{d.Cliente || '—'}</div>
-                                  <small className="admin-muted-text">{d.Lugar_de_Entrega || ''}</small>
+                                  <div>{n.Cliente || '—'}</div>
+                                  <small className="admin-muted-text">{n.Lugar_de_Entrega || ''}</small>
                                 </td>
-                                <td>{d.Producto || '—'}</td>
-                                <td><strong>{d.Cantidad}</strong></td>
-                                <td>{d.Vencimiento ? String(d.Vencimiento).slice(0, 10) : '—'}</td>
-                                <td>{d.Motivo || '—'}</td>
+                                <td>{n.Producto || '—'}</td>
+                                <td><strong>{n.Cantidad}</strong></td>
+                                <td>{n.Motivo || '—'}</td>
+                                <td><span className="admin-badge admin-badge-blue">{n.Tipo || '—'}</span></td>
+                                <td>{n.Numeroremito || '—'}</td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {detailTab === 'retornables' && (
+                    <div className="admin-table-wrap">
+                      <table className="admin-table">
+                        <thead>
+                          <tr>
+                            <th>Lugar / Cliente</th>
+                            <th>Caj. Ent.</th>
+                            <th>Caj. Dev.</th>
+                            <th>Dif. Caj.</th>
+                            <th>Pal. Ent.</th>
+                            <th>Pal. Dev.</th>
+                            <th>Dif. Pal.</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(detail?.retornables || []).length === 0 ? (
+                            <tr><td colSpan={7} className="admin-empty-cell">No hay retornables registrados.</td></tr>
+                          ) : (
+                            detail.retornables.map((c, idx) => (
+                              <tr key={`${c.Id_etapa || idx}-${c.Cliente || idx}`}>
                                 <td>
-                                  <span className="admin-badge admin-badge-blue">{d.Tipo || 'Físico'}</span>
+                                  <div>{c.Cliente || '—'}</div>
+                                  <small className="admin-muted-text">{c.Lugar_de_Entrega || ''}</small>
+                                </td>
+                                <td>{c.cajones_entregados}</td>
+                                <td>{c.cajones_devueltos}</td>
+                                <td>
+                                  <span className={`admin-badge ${c.diferencia_cajones === 0 ? 'admin-badge-green' : 'admin-badge-amber'}`}>
+                                    {c.diferencia_cajones > 0 ? `+${c.diferencia_cajones}` : c.diferencia_cajones}
+                                  </span>
+                                </td>
+                                <td>{c.pallets_entregados}</td>
+                                <td>{c.pallets_devueltos}</td>
+                                <td>
+                                  <span className={`admin-badge ${c.diferencia_pallets === 0 ? 'admin-badge-green' : 'admin-badge-amber'}`}>
+                                    {c.diferencia_pallets > 0 ? `+${c.diferencia_pallets}` : c.diferencia_pallets}
+                                  </span>
                                 </td>
                               </tr>
                             ))
@@ -376,36 +312,53 @@ export default function AdminHojasRuta({ initialTransaccionId, onClearInitialTra
                     </div>
                   )}
 
-                  {detailTab === 'cajones' && (
+                  {detailTab === 'firmas' && (
                     <div className="admin-table-wrap">
                       <table className="admin-table">
                         <thead>
                           <tr>
-                            <th>Lugar de Entrega / Cliente</th>
-                            <th>Entregados</th>
-                            <th>Devueltos</th>
-                            <th>Diferencia</th>
+                            <th>Foto</th>
+                            <th>Lugar / Cliente</th>
+                            <th>Remito</th>
+                            <th>Firmante</th>
+                            <th>GPS</th>
+                            <th>Fecha / Hora</th>
                           </tr>
                         </thead>
                         <tbody>
-                          {(detail?.cajones || []).length === 0 ? (
-                            <tr>
-                              <td colSpan={4} className="admin-empty-cell">No hay movimientos de cajones registrados.</td>
-                            </tr>
+                          {(detail?.firmas || []).length === 0 ? (
+                            <tr><td colSpan={6} className="admin-empty-cell">No hay remitos firmados registrados.</td></tr>
                           ) : (
-                            detail.cajones.map((c, idx) => (
-                              <tr key={`${c.Cliente || 'cli'}-${idx}`}>
+                            detail.firmas.map((f) => (
+                              <tr key={f.Id_remito_firmado}>
                                 <td>
-                                  <div>{c.Cliente || '—'}</div>
-                                  <small className="admin-muted-text">{c.Lugar_de_Entrega || ''}</small>
+                                  <img
+                                    src={f.imagen_preview_url}
+                                    alt={`Firma ${f.Nro_remito || f.Id_remito_firmado}`}
+                                    style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 8, cursor: 'pointer' }}
+                                    onClick={() => setLightboxUrl(f.imagen_preview_url)}
+                                  />
                                 </td>
-                                <td>{c.cajones_entregados}</td>
-                                <td>{c.cajones_devueltos}</td>
                                 <td>
-                                  <span className={`admin-badge ${c.diferencia === 0 ? 'admin-badge-green' : 'admin-badge-amber'}`}>
-                                    {c.diferencia > 0 ? `+${c.diferencia}` : c.diferencia}
-                                  </span>
+                                  <div>{f.Cliente || '—'}</div>
+                                  <small className="admin-muted-text">{f.Lugar_de_Entrega || ''}</small>
                                 </td>
+                                <td>{f.Nro_remito || (f.Id_transaccion_remito ? `ID ${f.Id_transaccion_remito}` : '—')}</td>
+                                <td>
+                                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                                    {f.Firmado_cliente && <span className="admin-badge admin-badge-green">Cliente</span>}
+                                    {f.Firmado_distribuidor && <span className="admin-badge admin-badge-blue">Distribuidor</span>}
+                                  </div>
+                                </td>
+                                <td>
+                                  {f.Latitud !== null && f.Longitud !== null ? (
+                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: '0.78rem' }}>
+                                      <MapPin size={13} />
+                                      {Number(f.Latitud).toFixed(4)}, {Number(f.Longitud).toFixed(4)}
+                                    </span>
+                                  ) : '—'}
+                                </td>
+                                <td>{f.Fecha_hora ? new Date(f.Fecha_hora).toLocaleString('es-AR') : '—'}</td>
                               </tr>
                             ))
                           )}
@@ -416,6 +369,19 @@ export default function AdminHojasRuta({ initialTransaccionId, onClearInitialTra
                 </div>
               </>
             )}
+          </div>
+        </div>
+      )}
+
+      {lightboxUrl && (
+        <div className="admin-modal-backdrop" onClick={() => setLightboxUrl(null)}>
+          <div className="admin-modal" style={{ maxWidth: 820, padding: 12 }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
+              <button type="button" className="admin-icon-btn" onClick={() => setLightboxUrl(null)}>
+                <X size={20} />
+              </button>
+            </div>
+            <img src={lightboxUrl} alt="Remito firmado" style={{ width: '100%', maxHeight: '75vh', objectFit: 'contain', borderRadius: 8 }} />
           </div>
         </div>
       )}

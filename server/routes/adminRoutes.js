@@ -7,13 +7,20 @@ const { authMiddleware, requireRole } = require('../middlewares/authMiddleware')
 router.use(authMiddleware);
 router.use(requireRole('sysadmin', 'logistica'));
 
-// Dashboard de seguimiento
+// Dashboard de seguimiento V2.0
 router.get('/dashboard', adminController.getDashboard);
 
-// Seguimiento de Hojas de Ruta, Entregas, Devoluciones y Cajones
+// Seguimiento de Hojas de Ruta, Novedades, Motivos, Retornables y Firmas
 router.get('/hojas-ruta', adminController.getHojasRutaAdmin);
 router.get('/hojas-ruta/:transaccionId', adminController.getHojaRutaDetalleAdmin);
+
+router.get('/novedades', adminController.getNovedadesAdmin);
 router.get('/devoluciones', adminController.getDevolucionesAdmin);
+
+router.get('/motivos-novedades', adminController.getMotivosNovedadesAdmin);
+router.put('/motivos-novedades/:codigo', adminController.updateMotivoNovedadAdmin);
+
+router.get('/retornables', adminController.getRetornablesAdmin);
 router.get('/cajones', adminController.getCajonesAdmin);
 
 // Gestión de usuarios y mapeo con ORGANIZACION (ERP)

@@ -1,230 +1,240 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { fetchAdminDevoluciones } from '../../services/api';
+import {
+  fetchAdminNovedades,
+  fetchAdminMotivosNovedades,
+  updateAdminMotivoNovedad
+} from '../../services/api';
 import AdminPagination from './AdminPagination';
-import { Search, RotateCcw, AlertTriangle, FileSpreadsheet } from 'lucide-react';
+import { Search, RotateCcw, Tags } from 'lucide-react';
 
 const DEFAULT_PAGE_SIZE = Number(import.meta.env.VITE_ADMIN_PAGE_SIZE || 15);
+const TIPO_OPTIONS = ['ENTREGA', 'DEVOLUCION', 'ENTREGA o DEVOLUCION'];
 
 export default function AdminDevoluciones() {
-  const [tab, setTab] = useState('devoluciones'); // 'devoluciones' | 'faltantes'
+  const [tab, setTab] = useState('novedades');
   const [q, setQ] = useState('');
-  const [devoluciones, setDevoluciones] = useState([]);
-  const [faltantes, setFaltantes] = useState([]);
-  const [devPage, setDevPage] = useState(1);
-  const [faltPage, setFaltPage] = useState(1);
+  const [tipo, setTipo] = useState('');
+  const [novedades, setNovedades] = useState([]);
+  const [motivos, setMotivos] = useState([]);
+  const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
-  const [pagination, setPagination] = useState({
-    devoluciones: { page: 1, page_size: DEFAULT_PAGE_SIZE, total: 0, total_pages: 1 },
-    faltantes: { page: 1, page_size: DEFAULT_PAGE_SIZE, total: 0, total_pages: 1 }
-  });
+  const [pagination, setPagination] = useState({ page: 1, page_size: DEFAULT_PAGE_SIZE, total: 0, total_pages: 1 });
   const [loading, setLoading] = useState(true);
+  const [savingCodigo, setSavingCodigo] = useState(null);
+  const [feedback, setFeedback] = useState(null);
   const [error, setError] = useState(null);
 
-  const currentPage = tab === 'devoluciones' ? devPage : faltPage;
-
-  const loadData = useCallback(async (overrides = {}) => {
+  const loadNovedades = useCallback(async (overrides = {}) => {
     try {
       setLoading(true);
       setError(null);
-      const activeTab = overrides.tab !== undefined ? overrides.tab : tab;
-      const activePage = overrides.page !== undefined ? overrides.page : (activeTab === 'devoluciones' ? devPage : faltPage);
-      const activeSize = overrides.pageSize !== undefined ? overrides.pageSize : pageSize;
-      const res = await fetchAdminDevoluciones({
+      const res = await fetchAdminNovedades({
         q: overrides.q !== undefined ? overrides.q : q,
-        tab: activeTab,
-        page: activePage,
-        page_size: activeSize
+        tipo: overrides.tipo !== undefined ? overrides.tipo : tipo,
+        page: overrides.page !== undefined ? overrides.page : page,
+        page_size: overrides.pageSize !== undefined ? overrides.pageSize : pageSize
       });
-      if (activeTab === 'devoluciones') {
-        setDevoluciones(res.devoluciones || []);
-      } else {
-        setFaltantes(res.faltantes || []);
-      }
-      if (res.pagination) {
-        setPagination(res.pagination);
-      }
+      setNovedades(res.novedades || []);
+      if (res.pagination) setPagination(res.pagination);
     } catch (err) {
-      setError(err.response?.data?.error || 'Error al cargar devoluciones y faltantes.');
+      setError(err.response?.data?.error || 'Error al cargar novedades.');
     } finally {
       setLoading(false);
     }
-  }, [q, tab, devPage, faltPage, pageSize]);
+  }, [q, tipo, page, pageSize]);
+
+  const loadMotivos = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const res = await fetchAdminMotivosNovedades();
+      setMotivos(res.motivos || []);
+    } catch (err) {
+      setError(err.response?.data?.error || 'Error al cargar clasificación de motivos.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    if (tab === 'novedades') {
+      loadNovedades();
+    } else {
+      loadMotivos();
+    }
+  }, [tab, loadNovedades, loadMotivos]);
 
-  const activePagination = tab === 'devoluciones' ? pagination.devoluciones : pagination.faltantes;
+  const handleMotivoChange = async (codigo, nextTipo) => {
+    try {
+      setSavingCodigo(codigo);
+      setFeedback(null);
+      setError(null);
+      await updateAdminMotivoNovedad(codigo, { tipo_novedad: nextTipo });
+      setMotivos((prev) =>
+        prev.map((m) => (Number(m.codigo) === Number(codigo) ? { ...m, tipo_novedad: nextTipo } : m))
+      );
+      setFeedback(`Motivo #${codigo} actualizado a "${nextTipo}".`);
+    } catch (err) {
+      setError(err.response?.data?.error || 'No se pudo actualizar el motivo.');
+    } finally {
+      setSavingCodigo(null);
+    }
+  };
 
   return (
     <div className="admin-section">
-      <div className="admin-info-banner">
-        <FileSpreadsheet size={18} />
-        <span>
-          <strong>Preparado para Notas de Crédito:</strong> esta bandeja centraliza todas las devoluciones y faltantes de entrega para el futuro módulo de solicitudes de Notas de Crédito de Logística.
-        </span>
-      </div>
-
-      <form
-        className="admin-filter-bar"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setDevPage(1);
-          setFaltPage(1);
-          loadData({ page: 1 });
-        }}
-      >
-        <div className="admin-input-icon-wrap" style={{ flex: '1 1 280px' }}>
-          <Search size={16} />
-          <input
-            type="text"
-            placeholder="Buscar por Hoja de Ruta, cliente, remito o producto..."
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            className="admin-input"
-          />
-        </div>
-        <button type="submit" className="admin-btn admin-btn-primary">Buscar</button>
-        {q && (
-          <button
-            type="button"
-            className="admin-btn admin-btn-ghost"
-            onClick={() => {
-              setQ('');
-              setDevPage(1);
-              setFaltPage(1);
-              loadData({ q: '', page: 1 });
-            }}
-          >
-            Limpiar
-          </button>
-        )}
-      </form>
-
       <div className="admin-tabs">
-        <button
-          type="button"
-          className={`admin-tab ${tab === 'devoluciones' ? 'active' : ''}`}
-          onClick={() => setTab('devoluciones')}
-        >
+        <button type="button" className={`admin-tab ${tab === 'novedades' ? 'active' : ''}`} onClick={() => setTab('novedades')}>
           <RotateCcw size={16} />
-          <span>Devoluciones Registradas ({pagination.devoluciones?.total ?? devoluciones.length})</span>
+          <span>Novedades Registradas ({pagination.total ?? novedades.length})</span>
         </button>
-        <button
-          type="button"
-          className={`admin-tab ${tab === 'faltantes' ? 'active' : ''}`}
-          onClick={() => setTab('faltantes')}
-        >
-          <AlertTriangle size={16} />
-          <span>Faltantes en Entrega ({pagination.faltantes?.total ?? faltantes.length})</span>
+        <button type="button" className={`admin-tab ${tab === 'motivos' ? 'active' : ''}`} onClick={() => setTab('motivos')}>
+          <Tags size={16} />
+          <span>Clasificación de Motivos ({motivos.length})</span>
         </button>
       </div>
 
       {error && <div className="admin-alert admin-alert-error">{error}</div>}
+      {feedback && <div className="admin-alert admin-alert-success">{feedback}</div>}
 
-      {tab === 'devoluciones' ? (
-        <div className="admin-card">
-          <div className="admin-table-wrap">
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>Hoja de Ruta</th>
-                  <th>Fecha</th>
-                  <th>Cliente / Lugar</th>
-                  <th>Producto</th>
-                  <th>Cantidad</th>
-                  <th>Vencimiento</th>
-                  <th>Motivo</th>
-                  <th>Tipo</th>
-                </tr>
-              </thead>
-              <tbody>
-                {loading ? (
-                  <tr>
-                    <td colSpan={8} className="admin-empty-cell">Cargando devoluciones...</td>
-                  </tr>
-                ) : devoluciones.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} className="admin-empty-cell">No hay devoluciones registradas.</td>
-                  </tr>
-                ) : (
-                  devoluciones.map((dev) => (
-                    <tr key={dev.id_remito_devoluciones_item}>
-                      <td><strong>{dev.Hoja_de_ruta || '—'}</strong></td>
-                      <td>{dev.fecha ? String(dev.fecha).slice(0, 10) : '—'}</td>
-                      <td>
-                        <div>{dev.Cliente || '—'}</div>
-                        <small className="admin-muted-text">{dev.Lugar_de_Entrega || ''}</small>
-                      </td>
-                      <td>
-                        <div>{dev.Producto || '—'}</div>
-                        <small className="admin-muted-text">{dev.ProductoCodigo || ''}</small>
-                      </td>
-                      <td><strong>{dev.Cantidad}</strong></td>
-                      <td>{dev.Vencimiento ? String(dev.Vencimiento).slice(0, 10) : '—'}</td>
-                      <td>{dev.Motivo || '—'}</td>
-                      <td>
-                        <span className="admin-badge admin-badge-blue">{dev.Tipo || 'Físico'}</span>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-          <AdminPagination
-            pagination={{ ...activePagination, page: currentPage }}
-            loading={loading}
-            onPageChange={(nextPage) => setDevPage(nextPage)}
-            onPageSizeChange={(nextSize) => {
-              setPageSize(nextSize);
-              setDevPage(1);
-              setFaltPage(1);
+      {tab === 'novedades' ? (
+        <>
+          <form
+            className="admin-filter-bar"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setPage(1);
+              loadNovedades({ page: 1 });
             }}
-          />
-        </div>
+          >
+            <div className="admin-input-icon-wrap" style={{ flex: '1 1 260px' }}>
+              <Search size={16} />
+              <input
+                type="text"
+                placeholder="Buscar por Hoja de Ruta, cliente, remito o producto..."
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                className="admin-input"
+              />
+            </div>
+            <select value={tipo} onChange={(e) => { setTipo(e.target.value); setPage(1); }} className="admin-input">
+              <option value="">Todos los tipos</option>
+              <option value="ENTREGA">Entrega</option>
+              <option value="DEVOLUCION">Devolución</option>
+              <option value="ENTREGA_ACTUAL">Entrega actual</option>
+              <option value="DEVOLUCION_ANTERIOR">Devolución anterior</option>
+            </select>
+            <button type="submit" className="admin-btn admin-btn-primary">Buscar</button>
+            {(q || tipo) && (
+              <button
+                type="button"
+                className="admin-btn admin-btn-ghost"
+                onClick={() => {
+                  setQ('');
+                  setTipo('');
+                  setPage(1);
+                  loadNovedades({ q: '', tipo: '', page: 1 });
+                }}
+              >
+                Limpiar
+              </button>
+            )}
+          </form>
+
+          <div className="admin-card">
+            <div className="admin-table-wrap">
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Hoja de Ruta</th>
+                    <th>Lugar / Cliente</th>
+                    <th>Producto</th>
+                    <th>Cant.</th>
+                    <th>Motivo</th>
+                    <th>Tipo</th>
+                    <th>Remito</th>
+                    <th>Chofer</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {loading ? (
+                    <tr><td colSpan={9} className="admin-empty-cell">Cargando novedades...</td></tr>
+                  ) : novedades.length === 0 ? (
+                    <tr><td colSpan={9} className="admin-empty-cell">No hay novedades registradas.</td></tr>
+                  ) : (
+                    novedades.map((n) => (
+                      <tr key={n.NovedadId}>
+                        <td>#{n.NovedadId}</td>
+                        <td><strong>{n.Hoja_de_ruta || `Tx #${n.Transaccionid}`}</strong></td>
+                        <td>
+                          <div>{n.Cliente || '—'}</div>
+                          <small className="admin-muted-text">{n.Lugar_de_Entrega || ''}</small>
+                        </td>
+                        <td>{n.Producto || '—'}</td>
+                        <td><strong>{n.Cantidad}</strong></td>
+                        <td>{n.Motivo || `Código ${n.codigo_motivo_dif}`}</td>
+                        <td><span className="admin-badge admin-badge-blue">{n.Tipo || '—'}</span></td>
+                        <td>{n.Numeroremito || '—'}</td>
+                        <td><small>{n.usuario_email || '—'}</small></td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <AdminPagination
+              pagination={pagination}
+              loading={loading}
+              onPageChange={(nextPage) => setPage(nextPage)}
+              onPageSizeChange={(nextSize) => {
+                setPageSize(nextSize);
+                setPage(1);
+              }}
+            />
+          </div>
+        </>
       ) : (
         <div className="admin-card">
+          <div className="admin-card-header">
+            <h3>Clasificación editable de Motivos (v2_MOTIVOS_NOVEDADES)</h3>
+            <span className="admin-muted-text" style={{ fontSize: '0.82rem' }}>
+              Si el ERP completa MOTIVO_DIFERENCIA.TipoNovedad, tendrá prioridad.
+            </span>
+          </div>
           <div className="admin-table-wrap">
             <table className="admin-table">
               <thead>
                 <tr>
-                  <th>Hoja de Ruta</th>
-                  <th>Fecha</th>
-                  <th>Cliente / Lugar</th>
-                  <th>Remito</th>
-                  <th>Producto</th>
-                  <th>Remitido</th>
-                  <th>Entregado</th>
-                  <th>Diferencia</th>
+                  <th>Código</th>
+                  <th>Descripción</th>
+                  <th>Tipo ERP</th>
+                  <th>Tipo V2.0 (Editable)</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
-                  <tr>
-                    <td colSpan={8} className="admin-empty-cell">Cargando faltantes...</td>
-                  </tr>
-                ) : faltantes.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} className="admin-empty-cell">No se detectan diferencias/faltantes en entregas.</td>
-                  </tr>
+                  <tr><td colSpan={4} className="admin-empty-cell">Cargando motivos...</td></tr>
+                ) : motivos.length === 0 ? (
+                  <tr><td colSpan={4} className="admin-empty-cell">Sin motivos configurados.</td></tr>
                 ) : (
-                  faltantes.map((f) => (
-                    <tr key={f.Hojarutaitemid}>
-                      <td><strong>{f.Hoja_de_ruta}</strong></td>
-                      <td>{f.Fecha ? String(f.Fecha).slice(0, 10) : '—'}</td>
+                  motivos.map((m) => (
+                    <tr key={m.codigo}>
+                      <td><code>{m.codigo}</code></td>
+                      <td><strong>{m.descripcion}</strong></td>
+                      <td>{m.tipo_novedad_erp || <span className="admin-muted-text">NULL</span>}</td>
                       <td>
-                        <div>{f.Cliente || '—'}</div>
-                        <small className="admin-muted-text">{f.Lugar_de_Entrega || ''}</small>
-                      </td>
-                      <td>{f.Remito || '—'}</td>
-                      <td>{f.Producto}</td>
-                      <td>{f.Remitido}</td>
-                      <td>{f.Entregado}</td>
-                      <td>
-                        <span className={`admin-badge ${Number(f.Diferencia) > 0 ? 'admin-badge-red' : 'admin-badge-amber'}`}>
-                          {Number(f.Diferencia) > 0 ? `-${f.Diferencia}` : `+${Math.abs(f.Diferencia)}`}
-                        </span>
+                        <select
+                          className="admin-input"
+                          value={m.tipo_novedad}
+                          disabled={savingCodigo === m.codigo}
+                          aria-label={`Tipo de motivo ${m.descripcion}`}
+                          onChange={(e) => handleMotivoChange(m.codigo, e.target.value)}
+                        >
+                          {TIPO_OPTIONS.map((opt) => (
+                            <option key={opt} value={opt}>{opt}</option>
+                          ))}
+                        </select>
                       </td>
                     </tr>
                   ))
@@ -232,16 +242,6 @@ export default function AdminDevoluciones() {
               </tbody>
             </table>
           </div>
-          <AdminPagination
-            pagination={{ ...activePagination, page: currentPage }}
-            loading={loading}
-            onPageChange={(nextPage) => setFaltPage(nextPage)}
-            onPageSizeChange={(nextSize) => {
-              setPageSize(nextSize);
-              setDevPage(1);
-              setFaltPage(1);
-            }}
-          />
         </div>
       )}
     </div>

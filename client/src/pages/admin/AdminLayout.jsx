@@ -50,8 +50,8 @@ function getInitials(nombre, email) {
     const navItems = [
       { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
       { id: 'hojas_ruta', label: 'Hojas de Ruta', icon: Truck },
-      { id: 'devoluciones', label: 'Devoluciones & Faltantes', icon: RotateCcw },
-      { id: 'cajones', label: 'Control de Cajones', icon: Package },
+      { id: 'devoluciones', label: 'Novedades & Motivos', icon: RotateCcw },
+      { id: 'cajones', label: 'Retornables', icon: Package },
       {
         id: 'usuarios',
         label: isSysadmin ? 'Usuarios y Roles' : 'Choferes (Usuarios)',
@@ -62,20 +62,20 @@ function getInitials(nombre, email) {
 
     const headerMetaMap = {
       dashboard: {
-        title: 'Resumen Operativo',
-        subtitle: 'Monitoreo consolidado de hojas de ruta activas, entregas, devoluciones y cajones.'
+        title: 'Resumen Operativo V2.0',
+        subtitle: 'Monitoreo consolidado de hojas de ruta, novedades, retornables (cajones/pallets) y firmas con GPS.'
       },
       hojas_ruta: {
         title: 'Seguimiento de Hojas de Ruta',
-        subtitle: 'Estado de avance en descargas, devoluciones y cajones por hoja de ruta (excluye firma de remitos).'
+        subtitle: 'Estado de avance en novedades, retornables y remitos firmados (tablas v2_).'
       },
       devoluciones: {
-        title: 'Devoluciones y Faltantes',
-        subtitle: 'Consolidado de mercadería devuelta y diferencias reportadas durante el reparto.'
+        title: 'Novedades y Clasificación de Motivos',
+        subtitle: 'Registro consolidado de v2_HOJA_RUTA_NOVEDADES y administración de tipos de motivo en v2_MOTIVOS_NOVEDADES.'
       },
       cajones: {
-        title: 'Control de Cajones',
-        subtitle: 'Balance entre cajones entregados y devueltos por hoja de ruta, etapa y cliente.'
+        title: 'Control de Retornables (Cajones y Pallets)',
+        subtitle: 'Balance entre entregados y devueltos por hoja de ruta, etapa y cliente.'
       },
       usuarios: isSysadmin
         ? {

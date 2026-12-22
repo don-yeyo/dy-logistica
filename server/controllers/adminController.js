@@ -1,9 +1,14 @@
 const { pool, withAuditConnection } = require('../config/db');
+const {
+  getV2Tables,
+  getRetornableProductIds,
+  getCajonesTipos
+} = require('../config/v2Schema');
+const { signFirmaImagenUrl } = require('./remitosController');
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const VALID_ROLES = ['sysadmin', 'logistica', 'chofer'];
-const CAJONES_TIPO_ENTREGA = parseInt(process.env.CAJONES_TIPO_ENTREGA || '1', 10);
-const CAJONES_TIPO_DEVOLUCION = parseInt(process.env.CAJONES_TIPO_DEVOLUCION || '2', 10);
+const VALID_TIPO_NOVEDAD = ['ENTREGA', 'DEVOLUCION', 'ENTREGA o DEVOLUCION'];
 const ADMIN_DEFAULT_PAGE_SIZE = Math.max(parseInt(process.env.ADMIN_DEFAULT_PAGE_SIZE || '15', 10) || 15, 1);
 const ADMIN_MAX_PAGE_SIZE = Math.max(parseInt(process.env.ADMIN_MAX_PAGE_SIZE || '100', 10) || 100, 10);
 
@@ -25,42 +30,48 @@ function buildPagination(page, pageSize, total) {
 }
 
 /**
- * Dashboard principal del Gestor de Escritorio (sysadmin / logistica).
+ * Dashboard principal del Gestor de Escritorio V2.0 (sysadmin / logistica).
  */
 async function getDashboard(req, res) {
   try {
+    const tables = getV2Tables();
+    const prodIds = getRetornableProductIds();
+    const tipos = getCajonesTipos();
+
     const [[hrStats]] = await pool.query(`
       SELECT COUNT(*) AS total_hojas_ruta_activas
       FROM HOJAS_DE_RUTA_A_ENTREGAR
     `);
 
-    const [[itemsStats]] = await pool.query(`
+    const [[novStats]] = await pool.query(`
       SELECT
-        COUNT(Hojarutaitemid) AS total_items,
-        COUNT(CASE WHEN cantidad_descargada_Chofer IS NOT NULL THEN 1 END) AS items_confirmados,
-        COUNT(CASE WHEN cantidad_descargada_Chofer IS NOT NULL AND cantidad_descargada_Chofer <> Cantidad THEN 1 END) AS items_con_diferencia,
-        COALESCE(SUM(Cantidad), 0) AS total_unidades_remitidas,
-        COALESCE(SUM(cantidad_descargada_Chofer), 0) AS total_unidades_entregadas
-      FROM ITEMS_A_ENTREGAR
-      WHERE Hojarutaitemid IS NOT NULL
+        COUNT(*) AS total_novedades,
+        COUNT(CASE WHEN Tipo IN ('ENTREGA', 'ENTREGA_ACTUAL') THEN 1 END) AS novedades_entrega,
+        COUNT(CASE WHEN Tipo IN ('DEVOLUCION', 'DEVOLUCION_ANTERIOR') THEN 1 END) AS novedades_devolucion,
+        COALESCE(SUM(Cantidad), 0) AS total_unidades_novedades
+      FROM \`${tables.HOJA_RUTA_NOVEDADES}\`
     `);
 
-    const [[devStats]] = await pool.query(`
-      SELECT
-        COUNT(DISTINCT id_remito_devoluciones) AS total_devoluciones_cabeceras,
-        COUNT(id_remito_devoluciones_item) AS total_devoluciones_items,
-        COALESCE(SUM(cantidad_check_chofer), 0) AS total_unidades_devueltas
-      FROM REMITO_DEVOLUCIONES_ITEMS
-    `);
-
-    const [[cajStats]] = await pool.query(
+    const [[retStats]] = await pool.query(
       `SELECT
-         COALESCE(SUM(CASE WHEN rc.tipo = ? THEN rci.cantidad_check_chofer ELSE 0 END), 0) AS cajones_entregados,
-         COALESCE(SUM(CASE WHEN rc.tipo = ? THEN rci.cantidad_check_chofer ELSE 0 END), 0) AS cajones_devueltos
-       FROM REMITO_CAJONES rc
-       INNER JOIN REMITO_CAJONES_ITEMS rci ON rci.id_remito_cajones = rc.id_remito_cajones`,
-      [CAJONES_TIPO_ENTREGA, CAJONES_TIPO_DEVOLUCION]
+         COALESCE(SUM(CASE WHEN rc.tipo = ? AND rci.Productoid = ? THEN rci.cantidad_check_chofer ELSE 0 END), 0) AS cajones_entregados,
+         COALESCE(SUM(CASE WHEN rc.tipo = ? AND rci.Productoid = ? THEN rci.cantidad_check_chofer ELSE 0 END), 0) AS cajones_devueltos,
+         COALESCE(SUM(CASE WHEN rc.tipo = ? AND rci.Productoid = ? THEN rci.cantidad_check_chofer ELSE 0 END), 0) AS pallets_entregados,
+         COALESCE(SUM(CASE WHEN rc.tipo = ? AND rci.Productoid = ? THEN rci.cantidad_check_chofer ELSE 0 END), 0) AS pallets_devueltos
+       FROM \`${tables.REMITO_CAJONES}\` rc
+       INNER JOIN \`${tables.REMITO_CAJONES_ITEMS}\` rci ON rci.id_remito_cajones = rc.id_remito_cajones`,
+      [
+        tipos.ENTREGA, prodIds.CAJONES,
+        tipos.DEVOLUCION, prodIds.CAJONES,
+        tipos.ENTREGA, prodIds.PALLETS,
+        tipos.DEVOLUCION, prodIds.PALLETS
+      ]
     );
+
+    const [[firmaStats]] = await pool.query(`
+      SELECT COUNT(*) AS total_firmas
+      FROM \`${tables.REMITOS_FIRMADOS}\`
+    `);
 
     const [userRolesRows] = await pool.query(`
       SELECT rol, COUNT(*) AS cantidad
@@ -84,14 +95,14 @@ async function getDashboard(req, res) {
         v.Patente_camion,
         v.Patente_acoplado,
         COUNT(DISTINCT etapa.Id_etapa) AS total_paradas,
-        COUNT(ir.Hojarutaitemid) AS total_items,
-        COUNT(CASE WHEN ir.cantidad_descargada_Chofer IS NOT NULL THEN 1 END) AS items_confirmados,
-        COUNT(CASE WHEN ir.cantidad_descargada_Chofer IS NOT NULL AND ir.cantidad_descargada_Chofer <> ir.Cantidad THEN 1 END) AS items_con_diferencia
+        COUNT(DISTINCT nov.NovedadId) AS total_novedades,
+        COUNT(DISTINCT rf.Id_remito_firmado) AS total_firmas
       FROM HOJAS_DE_RUTA_A_ENTREGAR v
       LEFT JOIN HOJA_DE_RUTA hr ON hr.Transaccionid = v.Transaccionid
       LEFT JOIN ORGANIZACION tr ON tr.Organizacionid = hr.Organizacionid_transportista
       LEFT JOIN HOJA_RUTA_ETAPA etapa ON etapa.Transaccionid_hoja_de_ruta = v.Transaccionid
-      LEFT JOIN HOJA_RUTA_ITEM_REMITO ir ON ir.Id_etapa = etapa.Id_etapa
+      LEFT JOIN \`${tables.HOJA_RUTA_NOVEDADES}\` nov ON nov.Transaccionid = v.Transaccionid
+      LEFT JOIN \`${tables.REMITOS_FIRMADOS}\` rf ON rf.Transaccionid = v.Transaccionid
       GROUP BY v.Transaccionid, v.Hoja_de_ruta, v.Fecha, hr.Usr_viaje, v.Chofer, tr.Nombre, v.Patente_camion, v.Patente_acoplado
       ORDER BY v.Fecha DESC, v.Transaccionid DESC
       LIMIT 10
@@ -108,21 +119,26 @@ async function getDashboard(req, res) {
       ultimosEventosAuditoria = audRows || [];
     }
 
+    const cajEnt = Number(retStats?.cajones_entregados || 0);
+    const cajDev = Number(retStats?.cajones_devueltos || 0);
+    const palEnt = Number(retStats?.pallets_entregados || 0);
+    const palDev = Number(retStats?.pallets_devueltos || 0);
+
     return res.json({
       ok: true,
       kpis: {
         total_hojas_ruta_activas: Number(hrStats?.total_hojas_ruta_activas || 0),
-        total_items: Number(itemsStats?.total_items || 0),
-        items_confirmados: Number(itemsStats?.items_confirmados || 0),
-        items_con_diferencia: Number(itemsStats?.items_con_diferencia || 0),
-        total_unidades_remitidas: Number(itemsStats?.total_unidades_remitidas || 0),
-        total_unidades_entregadas: Number(itemsStats?.total_unidades_entregadas || 0),
-        total_devoluciones_cabeceras: Number(devStats?.total_devoluciones_cabeceras || 0),
-        total_devoluciones_items: Number(devStats?.total_devoluciones_items || 0),
-        total_unidades_devueltas: Number(devStats?.total_unidades_devueltas || 0),
-        cajones_entregados: Number(cajStats?.cajones_entregados || 0),
-        cajones_devueltos: Number(cajStats?.cajones_devueltos || 0),
-        cajones_diferencia: Number(cajStats?.cajones_entregados || 0) - Number(cajStats?.cajones_devueltos || 0),
+        total_novedades: Number(novStats?.total_novedades || 0),
+        novedades_entrega: Number(novStats?.novedades_entrega || 0),
+        novedades_devolucion: Number(novStats?.novedades_devolucion || 0),
+        total_unidades_novedades: Number(novStats?.total_unidades_novedades || 0),
+        cajones_entregados: cajEnt,
+        cajones_devueltos: cajDev,
+        cajones_diferencia: cajEnt - cajDev,
+        pallets_entregados: palEnt,
+        pallets_devueltos: palDev,
+        pallets_diferencia: palEnt - palDev,
+        total_firmas: Number(firmaStats?.total_firmas || 0),
         usuarios_por_rol: usuariosPorRol
       },
       ultimas_hojas_ruta: ultimasHojasRuta || [],
@@ -139,14 +155,15 @@ async function getDashboard(req, res) {
 }
 
 /**
- * Listado de Hojas de Ruta para seguimiento en escritorio con filtros, métricas y paginación server-side.
+ * Listado de Hojas de Ruta para seguimiento en escritorio V2.0 con paginación server-side.
  */
 async function getHojasRutaAdmin(req, res) {
   try {
+    const tables = getV2Tables();
     const q = (req.query.q || '').trim();
     const fechaDesde = (req.query.fecha_desde || '').trim();
     const fechaHasta = (req.query.fecha_hasta || '').trim();
-    const estadoDescarga = (req.query.estado_descarga || 'TODOS').trim().toUpperCase();
+    const filtroActividad = (req.query.filtro || '').trim().toUpperCase();
     const { page, pageSize, offset } = parsePagination(req.query);
 
     const whereClauses = ['1=1'];
@@ -174,14 +191,10 @@ async function getHojasRutaAdmin(req, res) {
     }
 
     let havingClause = '';
-    if (estadoDescarga === 'PENDIENTE' || estadoDescarga === 'PENDIENTES') {
-      havingClause = 'HAVING items_confirmados = 0';
-    } else if (estadoDescarga === 'PARCIAL') {
-      havingClause = 'HAVING items_confirmados > 0 AND items_confirmados < total_items';
-    } else if (estadoDescarga === 'COMPLETA' || estadoDescarga === 'COMPLETAS') {
-      havingClause = 'HAVING total_items > 0 AND items_confirmados >= total_items';
-    } else if (estadoDescarga === 'CON_DIFERENCIAS') {
-      havingClause = 'HAVING items_con_diferencia > 0';
+    if (filtroActividad === 'CON_NOVEDADES') {
+      havingClause = 'HAVING total_novedades > 0';
+    } else if (filtroActividad === 'CON_FIRMAS') {
+      havingClause = 'HAVING total_firmas > 0';
     }
 
     const baseGroupedSql = `
@@ -195,14 +208,14 @@ async function getHojasRutaAdmin(req, res) {
         v.Patente_camion,
         v.Patente_acoplado,
         COUNT(DISTINCT etapa.Id_etapa) AS total_paradas,
-        COUNT(ir.Hojarutaitemid) AS total_items,
-        COUNT(CASE WHEN ir.cantidad_descargada_Chofer IS NOT NULL THEN 1 END) AS items_confirmados,
-        COUNT(CASE WHEN ir.cantidad_descargada_Chofer IS NOT NULL AND ir.cantidad_descargada_Chofer <> ir.Cantidad THEN 1 END) AS items_con_diferencia
+        COUNT(DISTINCT nov.NovedadId) AS total_novedades,
+        COUNT(DISTINCT rf.Id_remito_firmado) AS total_firmas
       FROM HOJAS_DE_RUTA_A_ENTREGAR v
       LEFT JOIN HOJA_DE_RUTA hr ON hr.Transaccionid = v.Transaccionid
       LEFT JOIN ORGANIZACION tr ON tr.Organizacionid = hr.Organizacionid_transportista
       LEFT JOIN HOJA_RUTA_ETAPA etapa ON etapa.Transaccionid_hoja_de_ruta = v.Transaccionid
-      LEFT JOIN HOJA_RUTA_ITEM_REMITO ir ON ir.Id_etapa = etapa.Id_etapa
+      LEFT JOIN \`${tables.HOJA_RUTA_NOVEDADES}\` nov ON nov.Transaccionid = v.Transaccionid
+      LEFT JOIN \`${tables.REMITOS_FIRMADOS}\` rf ON rf.Transaccionid = v.Transaccionid
       WHERE ${whereClauses.join(' AND ')}
       GROUP BY v.Transaccionid, v.Hoja_de_ruta, v.Fecha, hr.Usr_viaje, v.Chofer, tr.Nombre, v.Patente_camion, v.Patente_acoplado
       ${havingClause}
@@ -230,10 +243,13 @@ async function getHojasRutaAdmin(req, res) {
 }
 
 /**
- * Detalle consolidado de una hoja de ruta (entregas, devoluciones y cajones; excluye firma de remitos).
+ * Detalle consolidado V2.0 de una hoja de ruta: Novedades, Retornables (Cajones + Pallets) y Firmas con GPS.
  */
 async function getHojaRutaDetalleAdmin(req, res) {
   try {
+    const tables = getV2Tables();
+    const prodIds = getRetornableProductIds();
+    const tipos = getCajonesTipos();
     const txId = Number(req.params.transaccionId);
     if (!Number.isInteger(txId) || txId <= 0) {
       return res.status(400).json({ ok: false, error: 'Transaccionid inválido.' });
@@ -261,66 +277,96 @@ async function getHojaRutaDetalleAdmin(req, res) {
       return res.status(404).json({ ok: false, error: 'Hoja de ruta no encontrada.' });
     }
 
-    const [entregas] = await pool.query(
+    const [novedades] = await pool.query(
       `SELECT
-         Direccionentrega AS Lugar_de_Entrega,
-         Numeroremito AS Remito,
+         n.NovedadId,
+         n.Id_etapa,
+         n.Lugar_de_Entrega,
+         o.Nombre AS Cliente,
+         p.Nombre AS Producto,
+         n.Cantidad,
+         COALESCE(vm.descripcion, TRIM(md.Descripcion)) AS Motivo,
+         n.Tipo,
+         n.Numeroremito,
+         n.Operacionitemid_remito,
+         n.usuario_email
+       FROM \`${tables.HOJA_RUTA_NOVEDADES}\` n
+       LEFT JOIN ORGANIZACION o ON o.Organizacionid = n.Id_cliente
+       LEFT JOIN PRODUCTO p ON p.Productoid = n.Productoid
+       LEFT JOIN \`${tables.MOTIVOS_NOVEDADES}\` vm ON vm.codigo = n.codigo_motivo_dif
+       LEFT JOIN MOTIVO_DIFERENCIA md ON CAST(TRIM(md.Codigo) AS UNSIGNED) = n.codigo_motivo_dif
+       WHERE n.Transaccionid = ?
+       ORDER BY n.NovedadId DESC`,
+      [txId]
+    );
+
+    const [retRows] = await pool.query(
+      `SELECT
+         rc.id_etapa AS Id_etapa,
+         rc.lugar_entrega AS Lugar_de_Entrega,
+         rc.cliente_nombre AS Cliente,
+         MAX(CASE WHEN rc.tipo = ? AND rci.Productoid = ? THEN COALESCE(rci.cantidad_check_chofer, 0) ELSE 0 END) AS cajones_entregados,
+         MAX(CASE WHEN rc.tipo = ? AND rci.Productoid = ? THEN COALESCE(rci.cantidad_check_chofer, 0) ELSE 0 END) AS cajones_devueltos,
+         MAX(CASE WHEN rc.tipo = ? AND rci.Productoid = ? THEN COALESCE(rci.cantidad_check_chofer, 0) ELSE 0 END) AS pallets_entregados,
+         MAX(CASE WHEN rc.tipo = ? AND rci.Productoid = ? THEN COALESCE(rci.cantidad_check_chofer, 0) ELSE 0 END) AS pallets_devueltos
+       FROM \`${tables.REMITO_CAJONES}\` rc
+       LEFT JOIN \`${tables.REMITO_CAJONES_ITEMS}\` rci ON rci.id_remito_cajones = rc.id_remito_cajones
+       WHERE rc.transaccion_id = ?
+       GROUP BY rc.id_etapa, rc.lugar_entrega, rc.cliente_nombre
+       ORDER BY rc.lugar_entrega ASC, rc.cliente_nombre ASC`,
+      [
+        tipos.ENTREGA, prodIds.CAJONES,
+        tipos.DEVOLUCION, prodIds.CAJONES,
+        tipos.ENTREGA, prodIds.PALLETS,
+        tipos.DEVOLUCION, prodIds.PALLETS,
+        txId
+      ]
+    );
+
+    const [firmaRows] = await pool.query(
+      `SELECT
+         Id_remito_firmado,
+         Id_etapa,
+         Lugar_de_Entrega,
          Cliente,
-         Nombre AS Producto,
-         Cantidad AS Remitido,
-         cantidad_descargada_Chofer AS Entregado,
-         codigo_motivo_dif,
-         Hojarutaitemid
-       FROM ITEMS_A_ENTREGAR
-       WHERE Transaccionid = ? AND Hojarutaitemid IS NOT NULL
-       ORDER BY Direccionentrega ASC, Numeroremito ASC, Hojarutaitemid ASC`,
+         Fecha_hora,
+         Latitud,
+         Longitud,
+         Firmado_cliente,
+         Firmado_distribuidor,
+         Id_transaccion_remito,
+         Nro_remito,
+         usuario_email
+       FROM \`${tables.REMITOS_FIRMADOS}\`
+       WHERE Transaccionid = ?
+       ORDER BY Fecha_hora DESC, Id_remito_firmado DESC`,
       [txId]
-    );
-
-    const [devoluciones] = await pool.query(
-      `SELECT
-         etapa.Direccionentrega AS Lugar_de_Entrega,
-         COALESCE(cl_dev.Nombre, cl_op.Nombre) AS Cliente,
-         de.id_remito_devoluciones,
-         di.id_remito_devoluciones_item,
-         pr.Nombre AS Producto,
-         di.cantidad_check_chofer AS Cantidad,
-         di.vencimiento_check_chofer AS Vencimiento,
-         TRIM(md.Descripcion) AS Motivo,
-         di.tipo AS Tipo
-       FROM HOJA_RUTA_ETAPA etapa
-       LEFT JOIN ORGANIZACION cl_op ON cl_op.Organizacionid = etapa.Organizacionidoperador
-       INNER JOIN REMITO_DEVOLUCIONES de ON CAST(de.id_etapa AS CHAR) COLLATE utf8mb4_0900_ai_ci = etapa.Id_etapa COLLATE utf8mb4_0900_ai_ci
-       LEFT JOIN ORGANIZACION cl_dev ON cl_dev.Organizacionid = de.id_cliente
-       INNER JOIN REMITO_DEVOLUCIONES_ITEMS di ON di.id_remito_devoluciones = de.id_remito_devoluciones
-       LEFT JOIN PRODUCTO pr ON pr.Productoid = di.id_producto
-       LEFT JOIN MOTIVO_DIFERENCIA md ON CAST(TRIM(md.Codigo) AS UNSIGNED) = di.codigo_motivo_dif
-       WHERE etapa.Transaccionid_hoja_de_ruta = ?
-       ORDER BY etapa.Direccionentrega ASC, Cliente ASC`,
-      [txId]
-    );
-
-    const [cajones] = await pool.query(
-      `SELECT
-         rce.Direccionentrega AS Lugar_de_Entrega,
-         rce.Cliente,
-         MAX(CASE WHEN rce.tipo = ? THEN COALESCE(rce.cantidad_check_chofer, 0) ELSE 0 END) AS cajones_entregados,
-         MAX(CASE WHEN rce.tipo = ? THEN COALESCE(rce.cantidad_check_chofer, 0) ELSE 0 END) AS cajones_devueltos
-       FROM REMITOS_CAJONES_X_ETAPA rce
-       WHERE rce.Transaccionid = ?
-       GROUP BY rce.Id_etapa, rce.Direccionentrega, rce.Cliente
-       ORDER BY rce.Direccionentrega ASC, rce.Cliente ASC`,
-      [CAJONES_TIPO_ENTREGA, CAJONES_TIPO_DEVOLUCION, txId]
     );
 
     return res.json({
       ok: true,
       hoja_ruta: hrRows[0],
-      entregas: entregas || [],
-      devoluciones: devoluciones || [],
-      cajones: (cajones || []).map(c => ({
-        ...c,
-        diferencia: Number(c.cajones_entregados || 0) - Number(c.cajones_devueltos || 0)
+      novedades: novedades || [],
+      retornables: (retRows || []).map((c) => {
+        const ce = Number(c.cajones_entregados || 0);
+        const cd = Number(c.cajones_devueltos || 0);
+        const pe = Number(c.pallets_entregados || 0);
+        const pd = Number(c.pallets_devueltos || 0);
+        return {
+          ...c,
+          cajones_entregados: ce,
+          cajones_devueltos: cd,
+          diferencia_cajones: ce - cd,
+          pallets_entregados: pe,
+          pallets_devueltos: pd,
+          diferencia_pallets: pe - pd
+        };
+      }),
+      firmas: (firmaRows || []).map((f) => ({
+        ...f,
+        Firmado_cliente: Boolean(f.Firmado_cliente),
+        Firmado_distribuidor: Boolean(f.Firmado_distribuidor),
+        imagen_preview_url: signFirmaImagenUrl(Number(f.Id_remito_firmado))
       }))
     });
   } catch (error) {
@@ -334,130 +380,177 @@ async function getHojaRutaDetalleAdmin(req, res) {
 }
 
 /**
- * Listado global de Devoluciones y Faltantes de Entregas (insumo futuro para Notas de Crédito) con paginación server-side.
+ * Listado global de Novedades (v2_HOJA_RUTA_NOVEDADES) con paginación y filtros.
  */
-async function getDevolucionesAdmin(req, res) {
+async function getNovedadesAdmin(req, res) {
   try {
+    const tables = getV2Tables();
     const q = (req.query.q || '').trim();
-    const tipo = (req.query.tipo || '').trim();
-    const tab = (req.query.tab || 'all').trim().toLowerCase();
+    const tipo = (req.query.tipo || '').trim().toUpperCase();
     const { page, pageSize, offset } = parsePagination(req.query);
 
-    const devWhere = ['1=1'];
-    const devParams = [];
+    const where = ['1=1'];
+    const params = [];
     if (q) {
-      devWhere.push('(hr.Numerocomprobante LIKE ? OR cl.Nombre LIKE ? OR pr.Nombre LIKE ? OR etapa.Direccionentrega LIKE ?)');
+      where.push('(hr.Numerocomprobante LIKE ? OR o.Nombre LIKE ? OR p.Nombre LIKE ? OR n.Lugar_de_Entrega LIKE ? OR n.Numeroremito LIKE ?)');
       const pat = `%${q}%`;
-      devParams.push(pat, pat, pat, pat);
+      params.push(pat, pat, pat, pat, pat);
     }
-    if (tipo && ['Físico', 'Virtual'].includes(tipo)) {
-      devWhere.push('di.tipo = ?');
-      devParams.push(tipo);
+    if (tipo && ['ENTREGA', 'DEVOLUCION', 'ENTREGA_ACTUAL', 'DEVOLUCION_ANTERIOR'].includes(tipo)) {
+      where.push('n.Tipo = ?');
+      params.push(tipo);
     }
 
-    const devFromJoin = `
-      FROM REMITO_DEVOLUCIONES_ITEMS di
-      INNER JOIN REMITO_DEVOLUCIONES de ON de.id_remito_devoluciones = di.id_remito_devoluciones
-      LEFT JOIN HOJA_RUTA_ETAPA etapa ON CAST(de.id_etapa AS CHAR) COLLATE utf8mb4_0900_ai_ci = etapa.Id_etapa COLLATE utf8mb4_0900_ai_ci
-      LEFT JOIN HOJA_DE_RUTA hr ON hr.Transaccionid = etapa.Transaccionid_hoja_de_ruta
-      LEFT JOIN ORGANIZACION cl ON cl.Organizacionid = de.id_cliente
-      LEFT JOIN PRODUCTO pr ON pr.Productoid = di.id_producto
-      LEFT JOIN MOTIVO_DIFERENCIA md ON CAST(TRIM(md.Codigo) AS UNSIGNED) = di.codigo_motivo_dif
-      WHERE ${devWhere.join(' AND ')}
+    const fromJoin = `
+      FROM \`${tables.HOJA_RUTA_NOVEDADES}\` n
+      LEFT JOIN HOJA_DE_RUTA hr ON hr.Transaccionid = n.Transaccionid
+      LEFT JOIN ORGANIZACION o ON o.Organizacionid = n.Id_cliente
+      LEFT JOIN PRODUCTO p ON p.Productoid = n.Productoid
+      LEFT JOIN \`${tables.MOTIVOS_NOVEDADES}\` vm ON vm.codigo = n.codigo_motivo_dif
+      LEFT JOIN MOTIVO_DIFERENCIA md ON CAST(TRIM(md.Codigo) AS UNSIGNED) = n.codigo_motivo_dif
+      WHERE ${where.join(' AND ')}
     `;
 
-    const faltWhere = [
-      'Hojarutaitemid IS NOT NULL',
-      'cantidad_descargada_Chofer IS NOT NULL',
-      'cantidad_descargada_Chofer <> Cantidad'
-    ];
-    const faltParams = [];
-    if (q) {
-      faltWhere.push('(Hoja_de_ruta LIKE ? OR Cliente LIKE ? OR Nombre LIKE ? OR Numeroremito LIKE ? OR Direccionentrega LIKE ?)');
-      const pat = `%${q}%`;
-      faltParams.push(pat, pat, pat, pat, pat);
-    }
-
-    const faltFromWhere = `
-      FROM ITEMS_A_ENTREGAR
-      WHERE ${faltWhere.join(' AND ')}
-    `;
-
-    const [[devCountRow]] = await pool.query(`SELECT COUNT(*) AS total ${devFromJoin}`, devParams);
-    const [[faltCountRow]] = await pool.query(`SELECT COUNT(*) AS total ${faltFromWhere}`, faltParams);
-
-    let devoluciones = [];
-    if (tab === 'all' || tab === 'devoluciones') {
-      const [devRows] = await pool.query(
-        `SELECT
-           di.id_remito_devoluciones_item,
-           de.id_remito_devoluciones,
-           de.fecha,
-           hr.Transaccionid,
-           hr.Numerocomprobante AS Hoja_de_ruta,
-           etapa.Direccionentrega AS Lugar_de_Entrega,
-           COALESCE(cl.Nombre, 'Cliente #') AS Cliente,
-           pr.Codigo AS ProductoCodigo,
-           pr.Nombre AS Producto,
-           di.cantidad_check_chofer AS Cantidad,
-           di.vencimiento_check_chofer AS Vencimiento,
-           TRIM(md.Descripcion) AS Motivo,
-           di.tipo AS Tipo
-         ${devFromJoin}
-         ORDER BY de.fecha DESC, di.id_remito_devoluciones_item DESC
-         LIMIT ? OFFSET ?`,
-        [...devParams, pageSize, offset]
-      );
-      devoluciones = devRows || [];
-    }
-
-    let faltantes = [];
-    if (tab === 'all' || tab === 'faltantes') {
-      const [faltRows] = await pool.query(
-        `SELECT
-           Hojarutaitemid,
-           Transaccionid,
-           Hoja_de_ruta,
-           Fecha,
-           Direccionentrega AS Lugar_de_Entrega,
-           Numeroremito AS Remito,
-           Cliente,
-           Nombre AS Producto,
-           Cantidad AS Remitido,
-           cantidad_descargada_Chofer AS Entregado,
-           (Cantidad - COALESCE(cantidad_descargada_Chofer, 0)) AS Diferencia
-         ${faltFromWhere}
-         ORDER BY Fecha DESC, Hojarutaitemid DESC
-         LIMIT ? OFFSET ?`,
-        [...faltParams, pageSize, offset]
-      );
-      faltantes = faltRows || [];
-    }
+    const [[countRow]] = await pool.query(`SELECT COUNT(*) AS total ${fromJoin}`, params);
+    const [rows] = await pool.query(
+      `SELECT
+         n.NovedadId,
+         n.Transaccionid,
+         hr.Numerocomprobante AS Hoja_de_ruta,
+         n.Id_etapa,
+         n.Lugar_de_Entrega,
+         o.Nombre AS Cliente,
+         p.Codigo AS ProductoCodigo,
+         p.Nombre AS Producto,
+         n.Cantidad,
+         n.codigo_motivo_dif,
+         COALESCE(vm.descripcion, TRIM(md.Descripcion)) AS Motivo,
+         n.Tipo,
+         n.Numeroremito,
+         n.Operacionitemid_remito,
+         n.usuario_email,
+         n.created_at
+       ${fromJoin}
+       ORDER BY n.NovedadId DESC
+       LIMIT ? OFFSET ?`,
+      [...params, pageSize, offset]
+    );
 
     return res.json({
       ok: true,
-      devoluciones,
-      faltantes,
-      pagination: {
-        devoluciones: buildPagination(tab === 'faltantes' ? 1 : page, pageSize, devCountRow?.total || 0),
-        faltantes: buildPagination(tab === 'devoluciones' ? 1 : page, pageSize, faltCountRow?.total || 0)
-      }
+      novedades: rows || [],
+      pagination: buildPagination(page, pageSize, countRow?.total || 0)
     });
   } catch (error) {
-    console.error(`[AdminController.getDevolucionesAdmin] Error: ${error.message}`);
+    console.error(`[AdminController.getNovedadesAdmin] Error: ${error.message}`);
     return res.status(500).json({
       ok: false,
-      error: 'Error al consultar devoluciones y faltantes.',
+      error: 'Error al consultar novedades.',
       details: error.message
     });
   }
 }
 
 /**
- * Listado global de movimientos de Cajones por hoja de ruta / etapa / cliente con paginación server-side.
+ * Listar y editar clasificación de motivos en v2_MOTIVOS_NOVEDADES.
  */
-async function getCajonesAdmin(req, res) {
+async function getMotivosNovedadesAdmin(req, res) {
   try {
+    const tables = getV2Tables();
+    const [rows] = await pool.query(
+      `SELECT
+         vm.codigo,
+         vm.descripcion,
+         vm.tipo_novedad,
+         NULLIF(TRIM(md.TipoNovedad), '') AS tipo_novedad_erp,
+         vm.activo,
+         vm.updated_at
+       FROM \`${tables.MOTIVOS_NOVEDADES}\` vm
+       LEFT JOIN MOTIVO_DIFERENCIA md ON CAST(TRIM(md.Codigo) AS UNSIGNED) = vm.codigo
+       ORDER BY vm.codigo ASC`
+    );
+
+    return res.json({
+      ok: true,
+      motivos: rows || []
+    });
+  } catch (error) {
+    console.error(`[AdminController.getMotivosNovedadesAdmin] Error: ${error.message}`);
+    return res.status(500).json({
+      ok: false,
+      error: 'Error al consultar el catálogo de motivos.',
+      details: error.message
+    });
+  }
+}
+
+async function updateMotivoNovedadAdmin(req, res) {
+  try {
+    const tables = getV2Tables();
+    const codigo = Number(req.params.codigo);
+    const tipoNovedad = String(req.body?.tipo_novedad || '').trim();
+    const activo = req.body?.activo !== undefined ? (req.body.activo ? 1 : 0) : null;
+
+    if (!Number.isInteger(codigo) || codigo <= 0) {
+      return res.status(400).json({ ok: false, error: 'Código de motivo inválido.' });
+    }
+    if (!VALID_TIPO_NOVEDAD.includes(tipoNovedad)) {
+      return res.status(400).json({
+        ok: false,
+        error: `tipo_novedad inválido. Permitidos: ${VALID_TIPO_NOVEDAD.join(', ')}.`
+      });
+    }
+
+    const updated = await withAuditConnection(req.user, async (conn) => {
+      const [existing] = await conn.query(
+        `SELECT codigo, activo FROM \`${tables.MOTIVOS_NOVEDADES}\` WHERE codigo = ? LIMIT 1`,
+        [codigo]
+      );
+      if (!existing || existing.length === 0) return null;
+
+      await conn.query(
+        `UPDATE \`${tables.MOTIVOS_NOVEDADES}\`
+         SET tipo_novedad = ?, activo = COALESCE(?, activo)
+         WHERE codigo = ?`,
+        [tipoNovedad, activo, codigo]
+      );
+
+      const [rows] = await conn.query(
+        `SELECT codigo, descripcion, tipo_novedad, activo, updated_at
+         FROM \`${tables.MOTIVOS_NOVEDADES}\`
+         WHERE codigo = ? LIMIT 1`,
+        [codigo]
+      );
+      return rows[0];
+    });
+
+    if (!updated) {
+      return res.status(404).json({ ok: false, error: 'Motivo no encontrado.' });
+    }
+
+    return res.json({
+      ok: true,
+      message: 'Clasificación de motivo actualizada correctamente.',
+      motivo: updated
+    });
+  } catch (error) {
+    console.error(`[AdminController.updateMotivoNovedadAdmin] Error: ${error.message}`);
+    return res.status(500).json({
+      ok: false,
+      error: 'Error al actualizar el motivo.',
+      details: error.message
+    });
+  }
+}
+
+/**
+ * Listado global de Retornables (Cajones y Pallets) desde v2_REMITO_CAJONES / v2_REMITO_CAJONES_ITEMS.
+ */
+async function getRetornablesAdmin(req, res) {
+  try {
+    const tables = getV2Tables();
+    const prodIds = getRetornableProductIds();
+    const tipos = getCajonesTipos();
     const q = (req.query.q || '').trim();
     const soloDiferencias = req.query.solo_con_diferencia === 'true';
     const { page, pageSize, offset } = parsePagination(req.query);
@@ -466,62 +559,81 @@ async function getCajonesAdmin(req, res) {
     const params = [];
 
     if (q) {
-      whereClauses.push('(rce.Hoja_de_ruta LIKE ? OR rce.Cliente LIKE ? OR rce.Direccionentrega LIKE ? OR rce.Chofer LIKE ?)');
+      whereClauses.push('(hr.Numerocomprobante LIKE ? OR rc.cliente_nombre LIKE ? OR rc.lugar_entrega LIKE ? OR rc.usuario_email LIKE ?)');
       const pat = `%${q}%`;
       params.push(pat, pat, pat, pat);
     }
 
     const baseGroupedSql = `
       SELECT
-        rce.Transaccionid,
-        rce.Hoja_de_ruta,
-        rce.Fecha,
-        rce.Chofer,
-        rce.Id_etapa,
-        rce.Direccionentrega AS Lugar_de_Entrega,
-        rce.Id_cliente,
-        rce.Cliente,
-        MAX(CASE WHEN rce.tipo = ? THEN COALESCE(rce.cantidad_check_chofer, 0) ELSE 0 END) AS cajones_entregados,
-        MAX(CASE WHEN rce.tipo = ? THEN COALESCE(rce.cantidad_check_chofer, 0) ELSE 0 END) AS cajones_devueltos
-      FROM REMITOS_CAJONES_X_ETAPA rce
+        rc.transaccion_id AS Transaccionid,
+        hr.Numerocomprobante AS Hoja_de_ruta,
+        MAX(rc.fecha) AS Fecha,
+        rc.id_etapa AS Id_etapa,
+        rc.lugar_entrega AS Lugar_de_Entrega,
+        rc.id_cliente AS Id_cliente,
+        rc.cliente_nombre AS Cliente,
+        MAX(CASE WHEN rc.tipo = ? AND rci.Productoid = ? THEN COALESCE(rci.cantidad_check_chofer, 0) ELSE 0 END) AS cajones_entregados,
+        MAX(CASE WHEN rc.tipo = ? AND rci.Productoid = ? THEN COALESCE(rci.cantidad_check_chofer, 0) ELSE 0 END) AS cajones_devueltos,
+        MAX(CASE WHEN rc.tipo = ? AND rci.Productoid = ? THEN COALESCE(rci.cantidad_check_chofer, 0) ELSE 0 END) AS pallets_entregados,
+        MAX(CASE WHEN rc.tipo = ? AND rci.Productoid = ? THEN COALESCE(rci.cantidad_check_chofer, 0) ELSE 0 END) AS pallets_devueltos
+      FROM \`${tables.REMITO_CAJONES}\` rc
+      LEFT JOIN \`${tables.REMITO_CAJONES_ITEMS}\` rci ON rci.id_remito_cajones = rc.id_remito_cajones
+      LEFT JOIN HOJA_DE_RUTA hr ON hr.Transaccionid = rc.transaccion_id
       WHERE ${whereClauses.join(' AND ')}
-      GROUP BY rce.Transaccionid, rce.Hoja_de_ruta, rce.Fecha, rce.Chofer, rce.Id_etapa, rce.Direccionentrega, rce.Id_cliente, rce.Cliente
-      ${soloDiferencias ? 'HAVING (cajones_entregados - cajones_devueltos) <> 0' : ''}
+      GROUP BY rc.transaccion_id, hr.Numerocomprobante, rc.id_etapa, rc.lugar_entrega, rc.id_cliente, rc.cliente_nombre
+      ${soloDiferencias ? 'HAVING ((cajones_entregados - cajones_devueltos) <> 0 OR (pallets_entregados - pallets_devueltos) <> 0)' : ''}
     `;
 
-    const queryParams = [CAJONES_TIPO_ENTREGA, CAJONES_TIPO_DEVOLUCION, ...params];
-    const [[countRow]] = await pool.query(`SELECT COUNT(*) AS total FROM (${baseGroupedSql}) AS sub_caj`, queryParams);
+    const queryParams = [
+      tipos.ENTREGA, prodIds.CAJONES,
+      tipos.DEVOLUCION, prodIds.CAJONES,
+      tipos.ENTREGA, prodIds.PALLETS,
+      tipos.DEVOLUCION, prodIds.PALLETS,
+      ...params
+    ];
 
+    const [[countRow]] = await pool.query(`SELECT COUNT(*) AS total FROM (${baseGroupedSql}) AS sub_ret`, queryParams);
     const [rows] = await pool.query(
-      `${baseGroupedSql} ORDER BY rce.Fecha DESC, rce.Transaccionid DESC, rce.Cliente ASC LIMIT ? OFFSET ?`,
+      `${baseGroupedSql} ORDER BY Fecha DESC, Transaccionid DESC, Cliente ASC LIMIT ? OFFSET ?`,
       [...queryParams, pageSize, offset]
     );
 
     const mapped = (rows || []).map((r) => {
-      const ent = Number(r.cajones_entregados || 0);
-      const dev = Number(r.cajones_devueltos || 0);
-      return { ...r, cajones_entregados: ent, cajones_devueltos: dev, diferencia: ent - dev };
+      const ce = Number(r.cajones_entregados || 0);
+      const cd = Number(r.cajones_devueltos || 0);
+      const pe = Number(r.pallets_entregados || 0);
+      const pd = Number(r.pallets_devueltos || 0);
+      return {
+        ...r,
+        cajones_entregados: ce,
+        cajones_devueltos: cd,
+        diferencia_cajones: ce - cd,
+        diferencia: ce - cd,
+        pallets_entregados: pe,
+        pallets_devueltos: pd,
+        diferencia_pallets: pe - pd
+      };
     });
 
     return res.json({
       ok: true,
+      retornables: mapped,
       cajones: mapped,
       pagination: buildPagination(page, pageSize, countRow?.total || 0)
     });
   } catch (error) {
-    console.error(`[AdminController.getCajonesAdmin] Error: ${error.message}`);
+    console.error(`[AdminController.getRetornablesAdmin] Error: ${error.message}`);
     return res.status(500).json({
       ok: false,
-      error: 'Error al consultar seguimiento de cajones.',
+      error: 'Error al consultar seguimiento de retornables.',
       details: error.message
     });
   }
 }
 
 /**
- * Gestión de Usuarios (APP_USUARIOS) con RBAC y paginación server-side:
- * - sysadmin gestiona todos los roles (sysadmin, logistica, chofer).
- * - logistica solo puede ver y gestionar usuarios de tipo 'chofer'.
+ * Gestión de Usuarios (APP_USUARIOS) con RBAC y paginación server-side.
  */
 async function getUsuarios(req, res) {
   try {
@@ -581,16 +693,13 @@ async function getUsuarios(req, res) {
   }
 }
 
-/**
- * Buscador de organizaciones (choferes/transportistas en ERP) para mapear el campo clave del chofer.
- */
 async function getOrganizaciones(req, res) {
   try {
     const q = (req.query.q || '').trim();
     const params = [];
-    let where = "1=1";
+    let where = '1=1';
     if (q) {
-      where = "(org.Nombre LIKE ? OR org.Codigo LIKE ? OR CAST(org.Organizacionid AS CHAR) = ?)";
+      where = '(org.Nombre LIKE ? OR org.Codigo LIKE ? OR CAST(org.Organizacionid AS CHAR) = ?)';
       const pat = `%${q}%`;
       params.push(pat, pat, q);
     }
@@ -815,9 +924,6 @@ async function deleteUsuario(req, res) {
   }
 }
 
-/**
- * Visor de Auditoría (solo sysadmin): consulta registros generados por triggers en AUDITORIA con paginación server-side.
- */
 async function getAuditoria(req, res) {
   try {
     const tabla = (req.query.tabla || '').trim();
@@ -883,8 +989,12 @@ module.exports = {
   getDashboard,
   getHojasRutaAdmin,
   getHojaRutaDetalleAdmin,
-  getDevolucionesAdmin,
-  getCajonesAdmin,
+  getNovedadesAdmin,
+  getDevolucionesAdmin: getNovedadesAdmin,
+  getMotivosNovedadesAdmin,
+  updateMotivoNovedadAdmin,
+  getRetornablesAdmin,
+  getCajonesAdmin: getRetornablesAdmin,
   getUsuarios,
   getOrganizaciones,
   createUsuario,

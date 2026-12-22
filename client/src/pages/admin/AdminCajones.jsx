@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { fetchAdminCajones } from '../../services/api';
+import { fetchAdminRetornables } from '../../services/api';
 import AdminPagination from './AdminPagination';
 import { Search } from 'lucide-react';
 
 const DEFAULT_PAGE_SIZE = Number(import.meta.env.VITE_ADMIN_PAGE_SIZE || 15);
 
 export default function AdminCajones() {
-  const [cajones, setCajones] = useState([]);
+  const [rows, setRows] = useState([]);
   const [q, setQ] = useState('');
   const [soloDiferencia, setSoloDiferencia] = useState(false);
   const [page, setPage] = useState(1);
@@ -23,18 +23,16 @@ export default function AdminCajones() {
       const diffVal = overrides.soloDiferencia !== undefined ? overrides.soloDiferencia : soloDiferencia;
       const nextPage = overrides.page !== undefined ? overrides.page : page;
       const nextSize = overrides.pageSize !== undefined ? overrides.pageSize : pageSize;
-      const res = await fetchAdminCajones({
+      const res = await fetchAdminRetornables({
         q: searchVal,
         solo_con_diferencia: diffVal ? 'true' : 'false',
         page: nextPage,
         page_size: nextSize
       });
-      setCajones(res.cajones || []);
-      if (res.pagination) {
-        setPagination(res.pagination);
-      }
+      setRows(res.retornables || res.cajones || []);
+      if (res.pagination) setPagination(res.pagination);
     } catch (err) {
-      setError(err.response?.data?.error || 'Error al cargar control de cajones.');
+      setError(err.response?.data?.error || 'Error al cargar control de retornables.');
     } finally {
       setLoading(false);
     }
@@ -58,7 +56,7 @@ export default function AdminCajones() {
           <Search size={16} />
           <input
             type="text"
-            placeholder="Buscar por Hoja de Ruta, chofer, cliente o dirección..."
+            placeholder="Buscar por Hoja de Ruta, cliente o dirección..."
             value={q}
             onChange={(e) => setQ(e.target.value)}
             className="admin-input"
@@ -104,46 +102,53 @@ export default function AdminCajones() {
               <tr>
                 <th>Hoja de Ruta</th>
                 <th>Fecha</th>
-                <th>Chofer</th>
                 <th>Cliente / Lugar de Entrega</th>
-                <th>Entregados</th>
-                <th>Devueltos</th>
-                <th>Diferencia</th>
+                <th>Caj. Ent.</th>
+                <th>Caj. Dev.</th>
+                <th>Dif. Caj.</th>
+                <th>Pal. Ent.</th>
+                <th>Pal. Dev.</th>
+                <th>Dif. Pal.</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr>
-                  <td colSpan={7} className="admin-empty-cell">Cargando balance de cajones...</td>
-                </tr>
-              ) : cajones.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="admin-empty-cell">No hay registros de cajones para mostrar.</td>
-                </tr>
+                <tr><td colSpan={9} className="admin-empty-cell">Cargando balance de retornables...</td></tr>
+              ) : rows.length === 0 ? (
+                <tr><td colSpan={9} className="admin-empty-cell">No hay movimientos de retornables registrados.</td></tr>
               ) : (
-                cajones.map((c, idx) => (
-                  <tr key={`${c.Transaccionid}-${c.Id_etapa}-${idx}`}>
-                    <td><strong>{c.Hoja_de_ruta}</strong></td>
-                    <td>{c.Fecha ? String(c.Fecha).slice(0, 10) : '—'}</td>
-                    <td>{c.Chofer || '—'}</td>
-                    <td>
-                      <div>{c.Cliente || '—'}</div>
-                      <small className="admin-muted-text">{c.Lugar_de_Entrega || ''}</small>
-                    </td>
-                    <td>{c.cajones_entregados}</td>
-                    <td>{c.cajones_devueltos}</td>
-                    <td>
-                      <span className={`admin-badge ${c.diferencia === 0 ? 'admin-badge-green' : 'admin-badge-amber'}`}>
-                        {c.diferencia > 0 ? `+${c.diferencia}` : c.diferencia}
-                      </span>
-                    </td>
-                  </tr>
-                ))
+                rows.map((r, idx) => {
+                  const dc = Number(r.diferencia_cajones ?? r.diferencia ?? 0);
+                  const dp = Number(r.diferencia_pallets ?? 0);
+                  return (
+                    <tr key={`${r.Transaccionid}-${r.Id_etapa}-${idx}`}>
+                      <td><strong>{r.Hoja_de_ruta || `Tx #${r.Transaccionid}`}</strong></td>
+                      <td>{r.Fecha ? String(r.Fecha).slice(0, 10) : '—'}</td>
+                      <td>
+                        <div>{r.Cliente || '—'}</div>
+                        <small className="admin-muted-text">{r.Lugar_de_Entrega || ''}</small>
+                      </td>
+                      <td>{r.cajones_entregados ?? 0}</td>
+                      <td>{r.cajones_devueltos ?? 0}</td>
+                      <td>
+                        <span className={`admin-badge ${dc === 0 ? 'admin-badge-green' : 'admin-badge-amber'}`}>
+                          {dc > 0 ? `+${dc}` : dc}
+                        </span>
+                      </td>
+                      <td>{r.pallets_entregados ?? 0}</td>
+                      <td>{r.pallets_devueltos ?? 0}</td>
+                      <td>
+                        <span className={`admin-badge ${dp === 0 ? 'admin-badge-green' : 'admin-badge-amber'}`}>
+                          {dp > 0 ? `+${dp}` : dp}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
-
         <AdminPagination
           pagination={pagination}
           loading={loading}

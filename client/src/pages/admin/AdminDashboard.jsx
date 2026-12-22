@@ -2,14 +2,13 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { fetchAdminDashboard } from '../../services/api';
 import {
   Truck,
-  CheckCircle2,
-  AlertTriangle,
   RotateCcw,
   Package,
   Users,
   ArrowRight,
-  FileSpreadsheet,
-  ShieldAlert
+  FileSignature,
+  ShieldAlert,
+  Layers
 } from 'lucide-react';
 
 export default function AdminDashboard({ user, onOpenHojaRuta, onNavigateTab }) {
@@ -34,15 +33,10 @@ export default function AdminDashboard({ user, onOpenHojaRuta, onNavigateTab }) 
   const ultimasHr = data?.ultimas_hojas_ruta || [];
   const ultimosAudit = data?.ultimos_eventos_auditoria || [];
 
-  const totalItems = Number(kpis.total_items || 0);
-  const itemsConfirmados = Number(kpis.items_confirmados || 0);
-  const pctConfirmado = totalItems > 0 ? Math.round((itemsConfirmados / totalItems) * 100) : 0;
-
   return (
     <div className="admin-section">
       {error && <div className="admin-alert admin-alert-error">{error}</div>}
 
-      {/* KPIs Principales */}
       <div className="admin-kpi-grid">
         <div className="admin-kpi-card" onClick={() => onNavigateTab('hojas_ruta')} role="button" tabIndex={0}>
           <div className="admin-kpi-icon kpi-blue">
@@ -51,31 +45,7 @@ export default function AdminDashboard({ user, onOpenHojaRuta, onNavigateTab }) 
           <div className="admin-kpi-body">
             <span className="admin-kpi-label">Hojas de Ruta Activas</span>
             <strong className="admin-kpi-value">{kpis.total_hojas_ruta_activas ?? '—'}</strong>
-            <span className="admin-kpi-foot">{totalItems} ítems totales en reparto</span>
-          </div>
-        </div>
-
-        <div className="admin-kpi-card" onClick={() => onNavigateTab('hojas_ruta')} role="button" tabIndex={0}>
-          <div className="admin-kpi-icon kpi-green">
-            <CheckCircle2 size={22} />
-          </div>
-          <div className="admin-kpi-body">
-            <span className="admin-kpi-label">Entregas Confirmadas</span>
-            <strong className="admin-kpi-value">{pctConfirmado}%</strong>
-            <span className="admin-kpi-foot">
-              {itemsConfirmados} de {totalItems} ítems • {Number(kpis.total_unidades_entregadas || 0).toLocaleString('es-AR')} un.
-            </span>
-          </div>
-        </div>
-
-        <div className="admin-kpi-card" onClick={() => onNavigateTab('devoluciones')} role="button" tabIndex={0}>
-          <div className="admin-kpi-icon kpi-amber">
-            <AlertTriangle size={22} />
-          </div>
-          <div className="admin-kpi-body">
-            <span className="admin-kpi-label">Diferencias / Faltantes</span>
-            <strong className="admin-kpi-value">{kpis.items_con_diferencia ?? 0}</strong>
-            <span className="admin-kpi-foot">Ítems con entrega menor a lo remitido</span>
+            <span className="admin-kpi-foot">Fuente: HOJAS_DE_RUTA_A_ENTREGAR</span>
           </div>
         </div>
 
@@ -84,10 +54,10 @@ export default function AdminDashboard({ user, onOpenHojaRuta, onNavigateTab }) 
             <RotateCcw size={22} />
           </div>
           <div className="admin-kpi-body">
-            <span className="admin-kpi-label">Devoluciones</span>
-            <strong className="admin-kpi-value">{kpis.total_devoluciones_cabeceras ?? 0}</strong>
+            <span className="admin-kpi-label">Novedades Registradas</span>
+            <strong className="admin-kpi-value">{kpis.total_novedades ?? 0}</strong>
             <span className="admin-kpi-foot">
-              {kpis.total_devoluciones_items ?? 0} líneas • {Number(kpis.total_unidades_devueltas || 0).toLocaleString('es-AR')} un.
+              Ent: {kpis.novedades_entrega ?? 0} • Dev: {kpis.novedades_devolucion ?? 0} • {Number(kpis.total_unidades_novedades || 0).toLocaleString('es-AR')} un.
             </span>
           </div>
         </div>
@@ -104,6 +74,32 @@ export default function AdminDashboard({ user, onOpenHojaRuta, onNavigateTab }) 
             <span className="admin-kpi-foot">
               Ent: {kpis.cajones_entregados ?? 0} | Dev: {kpis.cajones_devueltos ?? 0}
             </span>
+          </div>
+        </div>
+
+        <div className="admin-kpi-card" onClick={() => onNavigateTab('cajones')} role="button" tabIndex={0}>
+          <div className="admin-kpi-icon kpi-amber">
+            <Layers size={22} />
+          </div>
+          <div className="admin-kpi-body">
+            <span className="admin-kpi-label">Balance de Pallets</span>
+            <strong className="admin-kpi-value">
+              {Number(kpis.pallets_diferencia || 0) > 0 ? `+${kpis.pallets_diferencia}` : (kpis.pallets_diferencia ?? 0)}
+            </strong>
+            <span className="admin-kpi-foot">
+              Ent: {kpis.pallets_entregados ?? 0} | Dev: {kpis.pallets_devueltos ?? 0}
+            </span>
+          </div>
+        </div>
+
+        <div className="admin-kpi-card" onClick={() => onNavigateTab('hojas_ruta')} role="button" tabIndex={0}>
+          <div className="admin-kpi-icon kpi-green">
+            <FileSignature size={22} />
+          </div>
+          <div className="admin-kpi-body">
+            <span className="admin-kpi-label">Remitos Firmados (Fotos)</span>
+            <strong className="admin-kpi-value">{kpis.total_firmas ?? 0}</strong>
+            <span className="admin-kpi-foot">Respaldados en SharePoint con GPS</span>
           </div>
         </div>
 
@@ -125,56 +121,6 @@ export default function AdminDashboard({ user, onOpenHojaRuta, onNavigateTab }) 
         </div>
       </div>
 
-      {/* Progreso general & Roadmap Notas de Crédito */}
-      <div className="admin-two-col">
-        <div className="admin-card">
-          <div className="admin-card-header">
-            <h3>Avance Global de Descargas</h3>
-            <span className="admin-badge admin-badge-blue">{pctConfirmado}% completado</span>
-          </div>
-          <div className="admin-progress-track">
-            <div className="admin-progress-fill" style={{ width: `${pctConfirmado}%` }} />
-          </div>
-          <div className="admin-progress-stats">
-            <div>
-              <span>Unidades Remitidas</span>
-              <strong>{Number(kpis.total_unidades_remitidas || 0).toLocaleString('es-AR')}</strong>
-            </div>
-            <div>
-              <span>Unidades Entregadas</span>
-              <strong>{Number(kpis.total_unidades_entregadas || 0).toLocaleString('es-AR')}</strong>
-            </div>
-            <div>
-              <span>Unidades Devueltas</span>
-              <strong>{Number(kpis.total_unidades_devueltas || 0).toLocaleString('es-AR')}</strong>
-            </div>
-          </div>
-        </div>
-
-        <div className="admin-card admin-card-highlight">
-          <div className="admin-card-header">
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <FileSpreadsheet size={20} style={{ color: 'var(--dy-blue)' }} />
-              <h3>Solicitudes de Notas de Crédito (Próximo Módulo)</h3>
-            </div>
-            <span className="admin-badge admin-badge-amber">En preparación</span>
-          </div>
-          <p className="admin-muted-text" style={{ margin: '8px 0 14px' }}>
-            Las devoluciones y faltantes confirmados desde la app de choferes ya quedan consolidados en la pestaña{' '}
-            <strong>Devoluciones &amp; Faltantes</strong> para su futura emisión de solicitudes de Notas de Crédito desde Logística.
-          </p>
-          <button
-            type="button"
-            className="admin-btn admin-btn-primary"
-            onClick={() => onNavigateTab('devoluciones')}
-          >
-            <span>Revisar Devoluciones y Faltantes</span>
-            <ArrowRight size={16} />
-          </button>
-        </div>
-      </div>
-
-      {/* Últimas Hojas de Ruta */}
       <div className="admin-card">
         <div className="admin-card-header">
           <h3>Últimas Hojas de Ruta a Entregar</h3>
@@ -195,8 +141,8 @@ export default function AdminDashboard({ user, onOpenHojaRuta, onNavigateTab }) 
                 <th>Viaje</th>
                 <th>Chofer / Transporte</th>
                 <th>Paradas</th>
-                <th>Avance</th>
-                <th>Diferencias</th>
+                <th>Novedades</th>
+                <th>Firmas</th>
                 <th></th>
               </tr>
             </thead>
@@ -208,51 +154,43 @@ export default function AdminDashboard({ user, onOpenHojaRuta, onNavigateTab }) 
                   </td>
                 </tr>
               ) : (
-                ultimasHr.map((hr) => {
-                  const pct = hr.total_items > 0
-                    ? Math.round((Number(hr.items_confirmados || 0) / Number(hr.total_items)) * 100)
-                    : 0;
-                  return (
-                    <tr key={hr.Transaccionid}>
-                      <td><strong>{hr.Hoja_de_ruta}</strong></td>
-                      <td>{hr.Fecha ? String(hr.Fecha).slice(0, 10) : '—'}</td>
-                      <td>{hr.Viaje || '—'}</td>
-                      <td>
-                        <div>{hr.Chofer || 'Sin asignar'}</div>
-                        <small className="admin-muted-text">{hr.Transporte || ''}</small>
-                      </td>
-                      <td>{hr.total_paradas}</td>
-                      <td>
-                        <span className={`admin-badge ${pct === 100 ? 'admin-badge-green' : pct > 0 ? 'admin-badge-blue' : 'admin-badge-gray'}`}>
-                          {hr.items_confirmados}/{hr.total_items} ({pct}%)
-                        </span>
-                      </td>
-                      <td>
-                        {Number(hr.items_con_diferencia || 0) > 0 ? (
-                          <span className="admin-badge admin-badge-amber">{hr.items_con_diferencia} dif.</span>
-                        ) : (
-                          <span className="admin-muted-text">0</span>
-                        )}
-                      </td>
-                      <td>
-                        <button
-                          type="button"
-                          className="admin-btn admin-btn-sm admin-btn-secondary"
-                          onClick={() => onOpenHojaRuta(hr.Transaccionid)}
-                        >
-                          Seguimiento
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })
+                ultimasHr.map((hr) => (
+                  <tr key={hr.Transaccionid}>
+                    <td><strong>{hr.Hoja_de_ruta}</strong></td>
+                    <td>{hr.Fecha ? String(hr.Fecha).slice(0, 10) : '—'}</td>
+                    <td>{hr.Viaje || '—'}</td>
+                    <td>
+                      <div>{hr.Chofer || 'Sin asignar'}</div>
+                      <small className="admin-muted-text">{hr.Transporte || ''}</small>
+                    </td>
+                    <td>{hr.total_paradas}</td>
+                    <td>
+                      <span className={`admin-badge ${Number(hr.total_novedades || 0) > 0 ? 'admin-badge-amber' : 'admin-badge-gray'}`}>
+                        {hr.total_novedades ?? 0}
+                      </span>
+                    </td>
+                    <td>
+                      <span className={`admin-badge ${Number(hr.total_firmas || 0) > 0 ? 'admin-badge-green' : 'admin-badge-gray'}`}>
+                        {hr.total_firmas ?? 0}
+                      </span>
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="admin-btn admin-btn-sm admin-btn-secondary"
+                        onClick={() => onOpenHojaRuta(hr.Transaccionid)}
+                      >
+                        Seguimiento
+                      </button>
+                    </td>
+                  </tr>
+                ))
               )}
             </tbody>
           </table>
         </div>
       </div>
 
-      {/* Últimos eventos de auditoría (solo sysadmin) */}
       {user?.rol === 'sysadmin' && (
         <div className="admin-card">
           <div className="admin-card-header">
