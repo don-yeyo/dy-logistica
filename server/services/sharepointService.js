@@ -452,6 +452,35 @@ class SharePointService {
       error: 'No hay fuente configurada para descargar la imagen desde SharePoint.'
     };
   }
+
+  /**
+   * Elimina (opcionalmente) una imagen en SharePoint vía Power Automate Delete Flow.
+   * Si POWERAUTOMATE_DELETE_URL no está configurada, omite la llamada sin bloquear.
+   */
+  static async deleteFromSharePoint({ fileName, sharepointUrl } = {}) {
+    const deleteFlowUrl = String(process.env.POWERAUTOMATE_DELETE_URL || '').trim();
+    if (!deleteFlowUrl || isPlaceholder(deleteFlowUrl)) {
+      return { ok: false, skipped: true, reason: 'POWERAUTOMATE_DELETE_URL no configurada' };
+    }
+
+    const loc = parseSharePointLocation(sharepointUrl, fileName);
+    const payload = {
+      filename: fileName || '',
+      path: loc.driveRelativePath || ''
+    };
+
+    try {
+      const response = await axios.post(deleteFlowUrl, payload, {
+        headers: { 'Content-Type': 'application/json' },
+        timeout: 20000,
+        ...buildAxiosTlsConfig()
+      });
+      return { ok: true, status: response.status, skipped: false };
+    } catch (err) {
+      console.warn(`[SharePoint] Aviso al eliminar imagen remota (${fileName}): ${err.message}`);
+      return { ok: false, skipped: false, error: err.message };
+    }
+  }
 }
 
 SharePointService.parseSharePointLocation = parseSharePointLocation;

@@ -4,29 +4,25 @@ const remitosController = require('../controllers/remitosController');
 const { authMiddleware, requireRole } = require('../middlewares/authMiddleware');
 const { upload } = require('../middlewares/uploadMiddleware');
 
-// Descarga de fotografía y firma digital con enlaces firmados HMAC + TTL (para etiquetas <img> sin header custom)
-router.get('/evidencias/:evidenciaId/foto', remitosController.getEvidenciaFoto);
-router.get('/evidencias/:evidenciaId/firma', remitosController.getEvidenciaFirma);
+// Descarga de fotografía de remito firmado con enlace firmado HMAC + TTL (para <img> sin header custom)
+router.get('/firmas/:firmaId/imagen', remitosController.getFirmaImagen);
 
-// Todas las rutas de remitos en App Mobile son exclusivas del rol chofer
+// Todas las demás rutas de remitos/firmas en App Mobile son exclusivas del rol chofer
 router.use(authMiddleware, requireRole('chofer'));
 
-// Buscar remito por código de barras (TransaccionId o Comprobante)
+// Buscar remito por código de barras (Id_transaccion_remito o Numeroremito)
 router.get('/buscar', remitosController.buscarRemito);
 
-// Obtener remitos de los últimos N viajes
-router.get('/mis-remitos', remitosController.getMisRemitos);
-
-// Listar hojas de ruta asignadas al chofer
-router.get('/viajes', remitosController.getViajes);
-
-// Guardar o actualizar control de firma de un remito
-router.put('/:id/control', remitosController.saveControl);
-
-// Subida de fotografía capturada por cámara del chofer
+// Subida de fotografía capturada por cámara del chofer (SharePoint + copia local)
 router.post('/upload-foto', upload.single('foto'), remitosController.uploadFoto);
 
-// Sincronización de lote de controles generados offline
+// Módulo 4.2.4 V2.0: Firmas de remitos por etapa
+router.get('/firmas-etapa/:transaccionId', remitosController.getFirmasByEtapa);
+router.post('/firmas', remitosController.createFirma);
+router.patch('/firmas/:firmaId', remitosController.updateFirma);
+router.delete('/firmas/:firmaId', remitosController.deleteFirma);
+
+// Sincronización de lote de firmas generadas offline
 router.post('/sync-offline', remitosController.syncOffline);
 
 module.exports = router;
