@@ -17,7 +17,8 @@ import {
   Lightbulb
 } from 'lucide-react';
 import logo from '../../assets/logo-don-yeyo-png-sin-fondo.png';
-import pkg from '../../../package.json';
+
+const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.1.0';
 
 const rawAdminScale = parseFloat(import.meta.env.VITE_ADMIN_UI_SCALE || '0.8');
 const ADMIN_UI_SCALE =
@@ -182,7 +183,7 @@ function getInitials(nombre, email) {
             <img src={logo} alt="Don Yeyo" className="admin-brand-logo" />
             <div className="admin-brand-text" style={{ minWidth: 0 }}>
               <div className="admin-brand-title">Logística</div>
-              <div className="admin-brand-sub">v{pkg.version}</div>
+              <div className="admin-brand-sub">v{APP_VERSION}</div>
             </div>
             <button
               type="button"

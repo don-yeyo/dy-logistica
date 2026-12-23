@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Lightbulb, Send, X, CheckCircle2, RefreshCw, AlertCircle } from 'lucide-react';
 import { useAuth } from '../config/AuthContext';
 import { enviarSugerencia } from '../services/api';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 
 const CATEGORIAS = [
   { id: 'MEJORA', label: 'Mejora funcional' },
@@ -25,13 +26,12 @@ export default function SugerenciaModal({ isOpen, onClose, currentModule = 'Gene
   sendingRef.current = sending;
   onCloseRef.current = onClose;
 
+  useBodyScrollLock(isOpen);
+
   useEffect(() => {
     if (!isOpen) return undefined;
     setErrorMsg(null);
     setSentInfo(null);
-
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
 
     const handleKeyDown = (e) => {
         if (e.key === 'Escape' && !sendingRef.current) {
@@ -41,7 +41,6 @@ export default function SugerenciaModal({ isOpen, onClose, currentModule = 'Gene
       window.addEventListener('keydown', handleKeyDown);
 
       return () => {
-        document.body.style.overflow = prevOverflow;
         window.removeEventListener('keydown', handleKeyDown);
       };
 }, [isOpen]);

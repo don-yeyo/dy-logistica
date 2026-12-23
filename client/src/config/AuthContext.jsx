@@ -1,7 +1,9 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { PublicClientApplication } from '@azure/msal-browser';
+import { createMsalTokenGetter } from '@don-yeyo/security-kit/client';
 import { msalConfig, loginRequest } from './msalConfig';
 import {
+  configureAuthTokenGetter,
   fetchCurrentUser,
   fetchUsersList,
   uploadFotoRemito,
@@ -142,7 +144,13 @@ export function AuthProvider({ children }) {
           localStorage.setItem('dy_user_rol', data.user.rol);
         }
         setUser(data.user);
-        if (asRealUser) {
+        if (data.real_user) {
+          setRealUser(data.real_user);
+          localStorage.setItem('dy_real_user_email', data.real_user.email);
+          if (data.real_user.rol) {
+            localStorage.setItem('dy_real_user_rol', data.real_user.rol);
+          }
+        } else if (asRealUser) {
           setRealUser(data.user);
           localStorage.setItem('dy_real_user_email', data.user.email);
           if (data.user.rol) {
@@ -253,6 +261,14 @@ export function AuthProvider({ children }) {
 
           if (account) {
             instance.setActiveAccount(account);
+            configureAuthTokenGetter(
+              createMsalTokenGetter({
+                instance,
+                accounts: [account],
+                loginRequest,
+                allowDevBypass: false
+              })
+            );
             if (!navigator.onLine && storedEmail) {
               if (active) await loadUser(storedEmail);
               return;
@@ -339,6 +355,14 @@ export function AuthProvider({ children }) {
       const loginResponse = await instance.loginPopup(loginRequest);
       if (loginResponse.account) {
         instance.setActiveAccount(loginResponse.account);
+        configureAuthTokenGetter(
+          createMsalTokenGetter({
+            instance,
+            accounts: [loginResponse.account],
+            loginRequest,
+            allowDevBypass: false
+          })
+        );
       }
       const email = loginResponse.account?.username || loginResponse.account?.idTokenClaims?.email;
 
@@ -409,6 +433,7 @@ export function AuthProvider({ children }) {
     setRealUser(null);
     setUser(null);
     setError(null);
+    configureAuthTokenGetter(null);
     if (LOCAL_BYPASS_EMAIL) {
       return;
     }

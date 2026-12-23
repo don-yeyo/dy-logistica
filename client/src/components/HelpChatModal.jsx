@@ -1,4 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import {
   X,
   Send,
@@ -114,6 +116,16 @@ export default function HelpChatModal({ isOpen, onClose }) {
   const [inputValue, setInputValue] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const messagesEndRef = useRef(null);
+  useBodyScrollLock(isOpen);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const handleEsc = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [isOpen, onClose]);
 
   useEffect(() => {
     if (isOpen) {
@@ -189,7 +201,9 @@ Si necesitas asistencia de soporte técnico, comunícate con la central de Logí
     ]);
   };
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <div
       style={{
         position: 'fixed',
@@ -198,8 +212,8 @@ Si necesitas asistencia de soporte técnico, comunícate con la central de Logí
         right: 0,
         bottom: 0,
         background: 'rgba(15, 23, 42, 0.7)',
-        backdropFilter: 'blur(6px)',
-        WebkitBackdropFilter: 'blur(6px)',
+        backdropFilter: 'blur(8px)',
+        WebkitBackdropFilter: 'blur(8px)',
         zIndex: 2000,
         display: 'flex',
         alignItems: 'flex-end',
@@ -455,6 +469,7 @@ Si necesitas asistencia de soporte técnico, comunícate con la central de Logí
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

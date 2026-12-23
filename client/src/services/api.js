@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { attachBearerInterceptor } from '@don-yeyo/security-kit/client';
 
 const API_TIMEOUT_MS = Math.max(
   parseInt(import.meta.env.VITE_API_TIMEOUT_MS || '30000', 10) || 30000,
@@ -10,11 +11,34 @@ const api = axios.create({
   timeout: API_TIMEOUT_MS
 });
 
+let ejectBearerInterceptor = null;
+
+/**
+ * Conecta el proveedor de Bearer token JWT (MSAL acquireTokenSilent) a Axios.
+ */
+export function configureAuthTokenGetter(getTokenFn) {
+  if (typeof ejectBearerInterceptor === 'function') {
+    ejectBearerInterceptor();
+    ejectBearerInterceptor = null;
+  }
+  if (typeof getTokenFn === 'function') {
+    ejectBearerInterceptor = attachBearerInterceptor(api, getTokenFn);
+  }
+}
+
 api.interceptors.request.use(
   (config) => {
-    const userEmail = localStorage.getItem('dy_user_email');
-    if (userEmail) {
-      config.headers['x-user-email'] = userEmail;
+    config.headers = config.headers || {};
+    const impEmail = localStorage.getItem('dy_impersonated_email');
+    if (impEmail) {
+      config.headers['x-impersonate-email'] = impEmail;
+    }
+    // Solo en dev/test (sin token Bearer MSAL) enviamos x-user-email para bypass local / E2E
+    if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
+      const userEmail = localStorage.getItem('dy_user_email');
+      if (userEmail && !config.headers.Authorization) {
+        config.headers['x-user-email'] = userEmail;
+      }
     }
     return config;
   },

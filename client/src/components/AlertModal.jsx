@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertCircle, CheckCircle2, AlertTriangle, Info, X } from 'lucide-react';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 
 const ICONS = {
   error: {
@@ -42,6 +43,7 @@ export default function AlertModal({
 }) {
   const finalButtonText = confirmText || buttonText || 'Entendido';
   const finalDetails = detail || details || null;
+  useBodyScrollLock(isOpen);
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape' && isOpen) {

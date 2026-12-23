@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { fetchAdminAuditoria } from '../../services/api';
 import AdminPagination from './AdminPagination';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import { Search, Eye, X, ShieldAlert } from 'lucide-react';
 
 const DEFAULT_PAGE_SIZE = Number(import.meta.env.VITE_ADMIN_PAGE_SIZE || 15);
@@ -29,6 +30,7 @@ export default function AdminAuditoria() {
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [pagination, setPagination] = useState({ page: 1, page_size: DEFAULT_PAGE_SIZE, total: 0, total_pages: 1 });
   const [selectedEvent, setSelectedEvent] = useState(null);
+  useBodyScrollLock(Boolean(selectedEvent));
 
   const loadAuditoria = useCallback(async (overrides = {}) => {
     try {

@@ -19,6 +19,7 @@ import {
 } from '../services/offlineStorage';
 import { dataUrlToFile, isConnectivityError } from '../services/draftSaver';
 import { useAuth } from '../config/AuthContext';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import {
   RefreshCw,
   Camera,
@@ -84,6 +85,7 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
   const [editFirma, setEditFirma] = useState(null);
   const [editSigner, setEditSigner] = useState({ cliente: false, distribuidor: false });
   const [confirmDelete, setConfirmDelete] = useState(null);
+  useBodyScrollLock(Boolean(captureEtapa || lightboxFirma || editFirma || confirmDelete));
 
   const loadData = useCallback(async () => {
     if (!hojaRuta?.Transaccionid || !selectedLugar) return;

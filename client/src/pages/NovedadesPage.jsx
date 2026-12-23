@@ -7,6 +7,7 @@ import { fetchNovedadesHojaRuta } from '../services/api';
 import { cacheNovedades, getCachedNovedades } from '../services/offlineStorage';
 import { getHojaRutaDraft, patchSectionDraft } from '../services/draftStorage';
 import { useAuth } from '../config/AuthContext';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import {
   RefreshCw,
   ChevronDown,
@@ -46,6 +47,7 @@ export default function NovedadesPage({ hojaRuta, selectedLugar, onChangeLugar }
   const [scanTargetClienteId, setScanTargetClienteId] = useState(null);
   const [showAddClienteModal, setShowAddClienteModal] = useState(false);
   const [clienteSearch, setClienteSearch] = useState('');
+  useBodyScrollLock(Boolean(scanTargetClienteId || showAddClienteModal));
 
   const motivoByCode = useMemo(() => {
     const map = new Map();

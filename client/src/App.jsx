@@ -8,6 +8,8 @@ import HelpChatModal from './components/HelpChatModal';
 import SugerenciaModal from './components/SugerenciaModal';
 import AlertModal from './components/AlertModal';
 import OfflineBanner from './components/OfflineBanner';
+import UpdatePrompt from './components/UpdatePrompt';
+import { useBodyScrollLock } from './hooks/useBodyScrollLock';
 import HojasRutaPage from './pages/HojasRutaPage';
 import LugaresPage from './pages/LugaresPage';
 import NovedadesPage from './pages/NovedadesPage';
@@ -85,6 +87,7 @@ export default function App() {
   const [reminderSuccessMsg, setReminderSuccessMsg] = useState(null);
   const reminderOverlayRef = useRef(null);
   const savingOverlayRef = useRef(null);
+  useBodyScrollLock(Boolean(reminderOpen || confirmingAll));
 
   const [adminTab, setAdminTab] = useState('dashboard');
   const [adminDetailTxId, setAdminDetailTxId] = useState(null);
@@ -309,6 +312,7 @@ export default function App() {
           onClose={() => setIsSugerenciaOpen(false)}
           currentModule={adminModuleLabels[adminTab] || 'Gestor de Escritorio'}
         />
+        <UpdatePrompt />
       </>
     );
   }
@@ -553,6 +557,7 @@ export default function App() {
         onClose={() => setIsSugerenciaOpen(false)}
         currentModule={mobileScreenLabels[currentScreen] || 'App Móvil Chofer'}
       />
+      <UpdatePrompt />
 
       {confirmingAll && typeof document !== 'undefined' && createPortal(
         <div

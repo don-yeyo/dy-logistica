@@ -14,8 +14,10 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../config/AuthContext';
 import { useTheme } from '../config/ThemeContext';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import logo from '../assets/logo-don-yeyo-png-sin-fondo.png';
-import pkg from '../../package.json';
+
+const appVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.1.0';
 
 export default function Drawer({
   isOpen,
@@ -41,6 +43,7 @@ export default function Drawer({
     isImpersonating && realUser && realUser.email && realUser.email !== user?.email
   );
   const { theme, toggleTheme } = useTheme();
+  useBodyScrollLock(isOpen);
 
   const menuItems = [
     { id: 'hojas_ruta', label: 'Hojas de Ruta', icon: <ClipboardList size={20} />, badge: selectedHojaRuta ? selectedHojaRuta.Hoja_de_ruta : null },
@@ -79,7 +82,7 @@ export default function Drawer({
               </span>
             </div>
           </div>
-          <button className="mode-toggle" onClick={onClose} title="Cerrar menú">
+          <button type="button" className="mode-toggle" onClick={onClose} title="Cerrar menú" aria-label="Cerrar menú">
             <X size={20} />
           </button>
         </div>
@@ -190,9 +193,9 @@ export default function Drawer({
           </div>
         </nav>
 
-        <div style={{ marginTop: '16px', paddingTop: '10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+        <div style={{ marginTop: '16px', paddingTop: '10px', flexShrink: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
           <span style={{ fontWeight: 800 }}>DON YEYO S.A.</span>
-          <span>v{pkg.version}</span>
+          <span>v{appVersion}</span>
         </div>
       </aside>
     </>

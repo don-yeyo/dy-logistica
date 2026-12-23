@@ -8,6 +8,8 @@ import {
 } from '../../services/api';
 import { useAuth } from '../../config/AuthContext';
 import AdminPagination from './AdminPagination';
+import ConfirmModal from '../../components/ConfirmModal';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import {
   UserPlus,
   Edit2,
@@ -37,6 +39,9 @@ export default function AdminUsuarios({ currentUser }) {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [pendingDeleteUser, setPendingDeleteUser] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  useBodyScrollLock(modalOpen);
 
   const [formEmail, setFormEmail] = useState('');
   const [formNombre, setFormNombre] = useState('');
@@ -169,20 +174,27 @@ export default function AdminUsuarios({ currentUser }) {
     }
   };
 
-  const handleDelete = async (u) => {
-    const actionLabel = isSysAdmin ? 'eliminar definitivamente' : 'desactivar';
-    if (!window.confirm(`¿Desea ${actionLabel} al usuario ${u.nombre} (${u.email})?`)) {
-      return;
-    }
+  const handleDelete = (u) => {
+    setPendingDeleteUser(u);
+  };
+
+  const confirmDeleteUser = async () => {
+    const u = pendingDeleteUser;
+    if (!u) return;
     try {
+      setDeleting(true);
       setError(null);
       setSuccessMsg(null);
       const res = await deleteAdminUsuario(u.id);
       setSuccessMsg(res.message || 'Operación completada.');
+      setPendingDeleteUser(null);
       await loadUsuarios();
       if (refreshAvailableUsers) refreshAvailableUsers();
     } catch (err) {
       setError(err.response?.data?.error || 'No se pudo completar la acción.');
+      setPendingDeleteUser(null);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -499,6 +511,22 @@ export default function AdminUsuarios({ currentUser }) {
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        isOpen={Boolean(pendingDeleteUser)}
+        title={isSysAdmin ? 'Eliminar usuario' : 'Desactivar chofer'}
+        message={
+          pendingDeleteUser
+            ? `¿Desea ${isSysAdmin ? 'eliminar definitivamente' : 'desactivar'} al usuario ${pendingDeleteUser.nombre} (${pendingDeleteUser.email})?`
+            : ''
+        }
+        confirmText={isSysAdmin ? 'Eliminar' : 'Desactivar'}
+        cancelText="Cancelar"
+        variant="danger"
+        loading={deleting}
+        onConfirm={confirmDeleteUser}
+        onCancel={() => !deleting && setPendingDeleteUser(null)}
+      />
     </div>
   );
 }

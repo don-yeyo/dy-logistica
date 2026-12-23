@@ -9,7 +9,7 @@ export const msalConfig = {
     postLogoutRedirectUri: window.location.origin
   },
   cache: {
-    cacheLocation: 'localStorage',
+    cacheLocation: 'sessionStorage',
     storeAuthStateInCookie: false
   }
 };

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { fetchAdminHojasRuta, fetchAdminHojaRutaDetalle } from '../../services/api';
 import AdminPagination from './AdminPagination';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import { Search, Eye, X, Truck, RotateCcw, Package, FileSignature, MapPin } from 'lucide-react';
 
 const DEFAULT_PAGE_SIZE = Number(import.meta.env.VITE_ADMIN_PAGE_SIZE || 15);
@@ -22,6 +23,7 @@ export default function AdminHojasRuta({ initialTransaccionId, onClearInitialTra
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailTab, setDetailTab] = useState('novedades');
   const [lightboxUrl, setLightboxUrl] = useState(null);
+  useBodyScrollLock(Boolean(detail || detailLoading || lightboxUrl));
 
   const loadList = useCallback(async (overrides = {}) => {
     try {

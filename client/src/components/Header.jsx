@@ -14,9 +14,8 @@ import {
   UserCheck
 } from 'lucide-react';
 import logo from '../assets/logo-don-yeyo-png-sin-fondo.png';
-import pkg from '../../package.json';
 
-const appVersion = pkg.version;
+const appVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.1.0';
 
   export default function Header({ onMenuClick, onOpenHelp, onOpenSugerencia }) {
     const {
