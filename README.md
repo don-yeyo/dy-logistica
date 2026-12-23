@@ -40,6 +40,7 @@ Flujo encadenado de **5 pasos**: **Inicio (`Hojas de Ruta`) → Lugares (`Lugar 
 * **Novedades & Motivos**: listado paginado de `v2_HOJA_RUTA_NOVEDADES` + pestaña **Clasificación de Motivos** para editar `tipo_novedad` en `v2_MOTIVOS_NOVEDADES` (`ENTREGA`, `DEVOLUCION`, `ENTREGA o DEVOLUCION`, `NO APLICA`). Los motivos clasificados como `NO APLICA` se ocultan en la app móvil de choferes y no pueden utilizarse al guardar novedades.
 * **Retornables**: balance paginado de Cajones y Pallets con filtro *"Solo con diferencia"*.
 * **Usuarios y Roles** (`APP_USUARIOS`) y **Auditoría DB** (`AUDITORIA`, solo `sysadmin`, incluyendo los 15 triggers `v2_*`).
+* **Responsive Mobile (`<= 960px`)**: todas las grillas del panel de gestión se convierten automáticamente en cards apiladas con los nombres de columna como labels y toolbar de acciones en el pie de cada card (sin scroll horizontal).
 
 ---
 

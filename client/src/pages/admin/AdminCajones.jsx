@@ -122,22 +122,24 @@ export default function AdminCajones() {
                   const dp = Number(r.diferencia_pallets ?? 0);
                   return (
                     <tr key={`${r.Transaccionid}-${r.Id_etapa}-${idx}`}>
-                      <td><strong>{r.Hoja_de_ruta || `Tx #${r.Transaccionid}`}</strong></td>
-                      <td>{r.Fecha ? String(r.Fecha).slice(0, 10) : '—'}</td>
-                      <td>
-                        <div>{r.Cliente || '—'}</div>
-                        <small className="admin-muted-text">{r.Lugar_de_Entrega || ''}</small>
+                      <td data-label="Hoja de Ruta"><strong>{r.Hoja_de_ruta || `Tx #${r.Transaccionid}`}</strong></td>
+                      <td data-label="Fecha">{r.Fecha ? String(r.Fecha).slice(0, 10) : '—'}</td>
+                      <td data-label="Cliente / Lugar">
+                        <div>
+                          <div>{r.Cliente || '—'}</div>
+                          <small className="admin-muted-text">{r.Lugar_de_Entrega || ''}</small>
+                        </div>
                       </td>
-                      <td>{r.cajones_entregados ?? 0}</td>
-                      <td>{r.cajones_devueltos ?? 0}</td>
-                      <td>
+                      <td data-label="Caj. Ent.">{r.cajones_entregados ?? 0}</td>
+                      <td data-label="Caj. Dev.">{r.cajones_devueltos ?? 0}</td>
+                      <td data-label="Dif. Caj.">
                         <span className={`admin-badge ${dc === 0 ? 'admin-badge-green' : 'admin-badge-amber'}`}>
                           {dc > 0 ? `+${dc}` : dc}
                         </span>
                       </td>
-                      <td>{r.pallets_entregados ?? 0}</td>
-                      <td>{r.pallets_devueltos ?? 0}</td>
-                      <td>
+                      <td data-label="Pal. Ent.">{r.pallets_entregados ?? 0}</td>
+                      <td data-label="Pal. Dev.">{r.pallets_devueltos ?? 0}</td>
+                      <td data-label="Dif. Pal.">
                         <span className={`admin-badge ${dp === 0 ? 'admin-badge-green' : 'admin-badge-amber'}`}>
                           {dp > 0 ? `+${dp}` : dp}
                         </span>

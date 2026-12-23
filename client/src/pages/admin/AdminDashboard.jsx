@@ -156,25 +156,27 @@ export default function AdminDashboard({ user, onOpenHojaRuta, onNavigateTab }) 
               ) : (
                 ultimasHr.map((hr) => (
                   <tr key={hr.Transaccionid}>
-                    <td><strong>{hr.Hoja_de_ruta}</strong></td>
-                    <td>{hr.Fecha ? String(hr.Fecha).slice(0, 10) : '—'}</td>
-                    <td>{hr.Viaje || '—'}</td>
-                    <td>
-                      <div>{hr.Chofer || 'Sin asignar'}</div>
-                      <small className="admin-muted-text">{hr.Transporte || ''}</small>
+                    <td data-label="Hoja de Ruta"><strong>{hr.Hoja_de_ruta}</strong></td>
+                    <td data-label="Fecha">{hr.Fecha ? String(hr.Fecha).slice(0, 10) : '—'}</td>
+                    <td data-label="Viaje">{hr.Viaje || '—'}</td>
+                    <td data-label="Chofer / Transporte">
+                      <div>
+                        <div>{hr.Chofer || 'Sin asignar'}</div>
+                        <small className="admin-muted-text">{hr.Transporte || ''}</small>
+                      </div>
                     </td>
-                    <td>{hr.total_paradas}</td>
-                    <td>
+                    <td data-label="Paradas">{hr.total_paradas}</td>
+                    <td data-label="Novedades">
                       <span className={`admin-badge ${Number(hr.total_novedades || 0) > 0 ? 'admin-badge-amber' : 'admin-badge-gray'}`}>
                         {hr.total_novedades ?? 0}
                       </span>
                     </td>
-                    <td>
+                    <td data-label="Firmas">
                       <span className={`admin-badge ${Number(hr.total_firmas || 0) > 0 ? 'admin-badge-green' : 'admin-badge-gray'}`}>
                         {hr.total_firmas ?? 0}
                       </span>
                     </td>
-                    <td>
+                    <td className="admin-cell-actions">
                       <button
                         type="button"
                         className="admin-btn admin-btn-sm admin-btn-secondary"
@@ -229,17 +231,17 @@ export default function AdminDashboard({ user, onOpenHojaRuta, onNavigateTab }) 
                 ) : (
                   ultimosAudit.map((ev) => (
                     <tr key={ev.id_auditoria}>
-                      <td>#{ev.id_auditoria}</td>
-                      <td>{ev.fecha_hora ? new Date(ev.fecha_hora).toLocaleString('es-AR') : '—'}</td>
-                      <td><code>{ev.tabla_nombre}</code></td>
-                      <td>
+                      <td data-label="ID">#{ev.id_auditoria}</td>
+                      <td data-label="Fecha/Hora">{ev.fecha_hora ? new Date(ev.fecha_hora).toLocaleString('es-AR') : '—'}</td>
+                      <td data-label="Tabla"><code>{ev.tabla_nombre}</code></td>
+                      <td data-label="Operación">
                         <span className={`admin-badge op-${String(ev.operacion || '').toLowerCase()}`}>
                           {ev.operacion}
                         </span>
                       </td>
-                      <td><code>{ev.registro_pk}</code></td>
-                      <td>{ev.usuario_app || ev.usuario_db || '—'}</td>
-                      <td>{ev.usuario_rol || '—'}</td>
+                      <td data-label="PK"><code>{ev.registro_pk}</code></td>
+                      <td data-label="Usuario App">{ev.usuario_app || ev.usuario_db || '—'}</td>
+                      <td data-label="Rol">{ev.usuario_rol || '—'}</td>
                     </tr>
                   ))
                 )}

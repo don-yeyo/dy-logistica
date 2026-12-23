@@ -148,21 +148,23 @@ export default function AdminAuditoria() {
               ) : (
                 logs.map((ev) => (
                   <tr key={ev.id_auditoria}>
-                    <td>#{ev.id_auditoria}</td>
-                    <td>{ev.fecha_hora ? new Date(ev.fecha_hora).toLocaleString('es-AR') : '—'}</td>
-                    <td><code>{ev.tabla_nombre}</code></td>
-                    <td>
+                    <td data-label="ID">#{ev.id_auditoria}</td>
+                    <td data-label="Fecha y Hora">{ev.fecha_hora ? new Date(ev.fecha_hora).toLocaleString('es-AR') : '—'}</td>
+                    <td data-label="Tabla"><code>{ev.tabla_nombre}</code></td>
+                    <td data-label="Operación">
                       <span className={`admin-badge op-${String(ev.operacion || '').toLowerCase()}`}>
                         {ev.operacion}
                       </span>
                     </td>
-                    <td><code>{ev.registro_pk || '—'}</code></td>
-                    <td>
-                      <div>{ev.usuario_app || '—'}</div>
-                      <small className="admin-muted-text">{ev.usuario_rol || ''}</small>
+                    <td data-label="Registro PK"><code>{ev.registro_pk || '—'}</code></td>
+                    <td data-label="Usuario App / Rol">
+                      <div>
+                        <div>{ev.usuario_app || '—'}</div>
+                        <small className="admin-muted-text">{ev.usuario_rol || ''}</small>
+                      </div>
                     </td>
-                    <td><small className="admin-muted-text">{ev.usuario_db || '—'}</small></td>
-                    <td>
+                    <td data-label="Usuario MySQL"><small className="admin-muted-text">{ev.usuario_db || '—'}</small></td>
+                    <td className="admin-cell-actions">
                       <button
                         type="button"
                         className="admin-btn admin-btn-sm admin-btn-secondary"

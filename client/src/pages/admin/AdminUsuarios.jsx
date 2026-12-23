@@ -266,12 +266,12 @@ export default function AdminUsuarios({ currentUser }) {
               ) : (
                 usuarios.map((u) => (
                   <tr key={u.id}>
-                    <td><strong>{u.nombre}</strong></td>
-                    <td>{u.email}</td>
-                    <td>
+                    <td data-label="Nombre"><strong>{u.nombre}</strong></td>
+                    <td data-label="Email Microsoft 365">{u.email}</td>
+                    <td data-label="Rol">
                       <span className={`admin-role-badge role-${u.rol}`}>{u.rol}</span>
                     </td>
-                    <td>
+                    <td data-label="Mapeo ERP">
                       {u.organizacion_id ? (
                         <div>
                           <strong>#{u.organizacion_id}</strong> {u.organizacion_nombre || ''}
@@ -285,33 +285,32 @@ export default function AdminUsuarios({ currentUser }) {
                         </span>
                       )}
                     </td>
-                    <td>
+                    <td data-label="Estado">
                       <span className={`admin-badge ${u.activo ? 'admin-badge-green' : 'admin-badge-red'}`}>
                         {u.activo ? 'Activo' : 'Inactivo'}
                       </span>
                     </td>
-                    <td>
-                      <div style={{ display: 'flex', gap: '6px' }}>
+                    <td className="admin-cell-actions">
+                      <button
+                        type="button"
+                        className="admin-btn admin-btn-sm admin-btn-secondary"
+                        onClick={() => openEditModal(u)}
+                        title="Editar usuario"
+                      >
+                        <Edit2 size={14} />
+                        <span>Editar</span>
+                      </button>
+                      {u.id !== currentUser?.id && (
                         <button
                           type="button"
-                          className="admin-btn admin-btn-sm admin-btn-secondary"
-                          onClick={() => openEditModal(u)}
-                          title="Editar usuario"
+                          className="admin-btn admin-btn-sm admin-btn-danger-outline"
+                          onClick={() => handleDelete(u)}
+                          title={isSysAdmin ? 'Eliminar usuario' : 'Desactivar chofer'}
+                          aria-label={isSysAdmin ? `Eliminar ${u.nombre}` : `Desactivar ${u.nombre}`}
                         >
-                          <Edit2 size={14} />
-                          <span>Editar</span>
+                          <Trash2 size={14} />
                         </button>
-                        {u.id !== currentUser?.id && (
-                          <button
-                            type="button"
-                            className="admin-btn admin-btn-sm admin-btn-danger-outline"
-                            onClick={() => handleDelete(u)}
-                            title={isSysAdmin ? 'Eliminar usuario' : 'Desactivar chofer'}
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        )}
-                      </div>
+                      )}
                     </td>
                   </tr>
                 ))

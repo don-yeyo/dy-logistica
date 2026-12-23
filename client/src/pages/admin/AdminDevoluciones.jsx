@@ -165,18 +165,20 @@ export default function AdminDevoluciones() {
                   ) : (
                     novedades.map((n) => (
                       <tr key={n.NovedadId}>
-                        <td>#{n.NovedadId}</td>
-                        <td><strong>{n.Hoja_de_ruta || `Tx #${n.Transaccionid}`}</strong></td>
-                        <td>
-                          <div>{n.Cliente || '—'}</div>
-                          <small className="admin-muted-text">{n.Lugar_de_Entrega || ''}</small>
+                        <td data-label="ID">#{n.NovedadId}</td>
+                        <td data-label="Hoja de Ruta"><strong>{n.Hoja_de_ruta || `Tx #${n.Transaccionid}`}</strong></td>
+                        <td data-label="Lugar / Cliente">
+                          <div>
+                            <div>{n.Cliente || '—'}</div>
+                            <small className="admin-muted-text">{n.Lugar_de_Entrega || ''}</small>
+                          </div>
                         </td>
-                        <td>{n.Producto || '—'}</td>
-                        <td><strong>{n.Cantidad}</strong></td>
-                        <td>{n.Motivo || `Código ${n.codigo_motivo_dif}`}</td>
-                        <td><span className="admin-badge admin-badge-blue">{n.Tipo || '—'}</span></td>
-                        <td>{n.Numeroremito || '—'}</td>
-                        <td><small>{n.usuario_email || '—'}</small></td>
+                        <td data-label="Producto">{n.Producto || '—'}</td>
+                        <td data-label="Cant."><strong>{n.Cantidad}</strong></td>
+                        <td data-label="Motivo">{n.Motivo || `Código ${n.codigo_motivo_dif}`}</td>
+                        <td data-label="Tipo"><span className="admin-badge admin-badge-blue">{n.Tipo || '—'}</span></td>
+                        <td data-label="Remito">{n.Numeroremito || '—'}</td>
+                        <td data-label="Chofer"><small>{n.usuario_email || '—'}</small></td>
                       </tr>
                     ))
                   )}
@@ -220,10 +222,10 @@ export default function AdminDevoluciones() {
                 ) : (
                   motivos.map((m) => (
                     <tr key={m.codigo}>
-                      <td><code>{m.codigo}</code></td>
-                      <td><strong>{m.descripcion}</strong></td>
-                      <td>{m.tipo_novedad_erp || <span className="admin-muted-text">NULL</span>}</td>
-                      <td>
+                      <td data-label="Código"><code>{m.codigo}</code></td>
+                      <td data-label="Descripción"><strong>{m.descripcion}</strong></td>
+                      <td data-label="Tipo ERP">{m.tipo_novedad_erp || <span className="admin-muted-text">NULL</span>}</td>
+                      <td data-label="Tipo V2.0 (Editable)" className="admin-cell-control">
                         <select
                           className="admin-input"
                           value={m.tipo_novedad}

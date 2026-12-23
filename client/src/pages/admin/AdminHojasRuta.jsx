@@ -135,29 +135,33 @@ export default function AdminHojasRuta({ initialTransaccionId, onClearInitialTra
               ) : (
                 hojasRuta.map((hr) => (
                   <tr key={hr.Transaccionid}>
-                    <td>
-                      <strong>{hr.Hoja_de_ruta}</strong>
-                      <div className="admin-muted-text" style={{ fontSize: '0.75rem' }}>Tx #{hr.Transaccionid}</div>
+                    <td data-label="Hoja de Ruta">
+                      <div>
+                        <strong>{hr.Hoja_de_ruta}</strong>
+                        <div className="admin-muted-text" style={{ fontSize: '0.75rem' }}>Tx #{hr.Transaccionid}</div>
+                      </div>
                     </td>
-                    <td>{hr.Fecha ? String(hr.Fecha).slice(0, 10) : '—'}</td>
-                    <td>{hr.Viaje || '—'}</td>
-                    <td>
-                      <div>{hr.Chofer || 'Sin asignar'}</div>
-                      <small className="admin-muted-text">{hr.Transporte || ''}</small>
+                    <td data-label="Fecha">{hr.Fecha ? String(hr.Fecha).slice(0, 10) : '—'}</td>
+                    <td data-label="Viaje">{hr.Viaje || '—'}</td>
+                    <td data-label="Chofer / Transporte">
+                      <div>
+                        <div>{hr.Chofer || 'Sin asignar'}</div>
+                        <small className="admin-muted-text">{hr.Transporte || ''}</small>
+                      </div>
                     </td>
-                    <td>{[hr.Patente_camion, hr.Patente_acoplado].filter(Boolean).join(' / ') || '—'}</td>
-                    <td>{hr.total_paradas}</td>
-                    <td>
+                    <td data-label="Vehículo">{[hr.Patente_camion, hr.Patente_acoplado].filter(Boolean).join(' / ') || '—'}</td>
+                    <td data-label="Paradas">{hr.total_paradas}</td>
+                    <td data-label="Novedades">
                       <span className={`admin-badge ${Number(hr.total_novedades || 0) > 0 ? 'admin-badge-amber' : 'admin-badge-gray'}`}>
                         {hr.total_novedades ?? 0}
                       </span>
                     </td>
-                    <td>
+                    <td data-label="Firmas">
                       <span className={`admin-badge ${Number(hr.total_firmas || 0) > 0 ? 'admin-badge-green' : 'admin-badge-gray'}`}>
                         {hr.total_firmas ?? 0}
                       </span>
                     </td>
-                    <td>
+                    <td className="admin-cell-actions">
                       <button
                         type="button"
                         className="admin-btn admin-btn-sm admin-btn-secondary"
@@ -249,15 +253,17 @@ export default function AdminHojasRuta({ initialTransaccionId, onClearInitialTra
                           ) : (
                             detail.novedades.map((n) => (
                               <tr key={n.NovedadId}>
-                                <td>
-                                  <div>{n.Cliente || '—'}</div>
-                                  <small className="admin-muted-text">{n.Lugar_de_Entrega || ''}</small>
+                                <td data-label="Lugar / Cliente">
+                                  <div>
+                                    <div>{n.Cliente || '—'}</div>
+                                    <small className="admin-muted-text">{n.Lugar_de_Entrega || ''}</small>
+                                  </div>
                                 </td>
-                                <td>{n.Producto || '—'}</td>
-                                <td><strong>{n.Cantidad}</strong></td>
-                                <td>{n.Motivo || '—'}</td>
-                                <td><span className="admin-badge admin-badge-blue">{n.Tipo || '—'}</span></td>
-                                <td>{n.Numeroremito || '—'}</td>
+                                <td data-label="Producto">{n.Producto || '—'}</td>
+                                <td data-label="Cant."><strong>{n.Cantidad}</strong></td>
+                                <td data-label="Motivo">{n.Motivo || '—'}</td>
+                                <td data-label="Tipo"><span className="admin-badge admin-badge-blue">{n.Tipo || '—'}</span></td>
+                                <td data-label="Remito">{n.Numeroremito || '—'}</td>
                               </tr>
                             ))
                           )}
@@ -286,20 +292,22 @@ export default function AdminHojasRuta({ initialTransaccionId, onClearInitialTra
                           ) : (
                             detail.retornables.map((c, idx) => (
                               <tr key={`${c.Id_etapa || idx}-${c.Cliente || idx}`}>
-                                <td>
-                                  <div>{c.Cliente || '—'}</div>
-                                  <small className="admin-muted-text">{c.Lugar_de_Entrega || ''}</small>
+                                <td data-label="Lugar / Cliente">
+                                  <div>
+                                    <div>{c.Cliente || '—'}</div>
+                                    <small className="admin-muted-text">{c.Lugar_de_Entrega || ''}</small>
+                                  </div>
                                 </td>
-                                <td>{c.cajones_entregados}</td>
-                                <td>{c.cajones_devueltos}</td>
-                                <td>
+                                <td data-label="Caj. Ent.">{c.cajones_entregados}</td>
+                                <td data-label="Caj. Dev.">{c.cajones_devueltos}</td>
+                                <td data-label="Dif. Caj.">
                                   <span className={`admin-badge ${c.diferencia_cajones === 0 ? 'admin-badge-green' : 'admin-badge-amber'}`}>
                                     {c.diferencia_cajones > 0 ? `+${c.diferencia_cajones}` : c.diferencia_cajones}
                                   </span>
                                 </td>
-                                <td>{c.pallets_entregados}</td>
-                                <td>{c.pallets_devueltos}</td>
-                                <td>
+                                <td data-label="Pal. Ent.">{c.pallets_entregados}</td>
+                                <td data-label="Pal. Dev.">{c.pallets_devueltos}</td>
+                                <td data-label="Dif. Pal.">
                                   <span className={`admin-badge ${c.diferencia_pallets === 0 ? 'admin-badge-green' : 'admin-badge-amber'}`}>
                                     {c.diferencia_pallets > 0 ? `+${c.diferencia_pallets}` : c.diferencia_pallets}
                                   </span>
@@ -331,7 +339,7 @@ export default function AdminHojasRuta({ initialTransaccionId, onClearInitialTra
                           ) : (
                             detail.firmas.map((f) => (
                               <tr key={f.Id_remito_firmado}>
-                                <td>
+                                <td data-label="Foto">
                                   <img
                                     src={f.imagen_preview_url}
                                     alt={`Firma ${f.Nro_remito || f.Id_remito_firmado}`}
@@ -339,18 +347,20 @@ export default function AdminHojasRuta({ initialTransaccionId, onClearInitialTra
                                     onClick={() => setLightboxUrl(f.imagen_preview_url)}
                                   />
                                 </td>
-                                <td>
-                                  <div>{f.Cliente || '—'}</div>
-                                  <small className="admin-muted-text">{f.Lugar_de_Entrega || ''}</small>
+                                <td data-label="Lugar / Cliente">
+                                  <div>
+                                    <div>{f.Cliente || '—'}</div>
+                                    <small className="admin-muted-text">{f.Lugar_de_Entrega || ''}</small>
+                                  </div>
                                 </td>
-                                <td>{f.Nro_remito || (f.Id_transaccion_remito ? `ID ${f.Id_transaccion_remito}` : '—')}</td>
-                                <td>
-                                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                                <td data-label="Remito">{f.Nro_remito || (f.Id_transaccion_remito ? `ID ${f.Id_transaccion_remito}` : '—')}</td>
+                                <td data-label="Firmante">
+                                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                                     {f.Firmado_cliente && <span className="admin-badge admin-badge-green">Cliente</span>}
                                     {f.Firmado_distribuidor && <span className="admin-badge admin-badge-blue">Distribuidor</span>}
                                   </div>
                                 </td>
-                                <td>
+                                <td data-label="GPS">
                                   {f.Latitud !== null && f.Longitud !== null ? (
                                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: '0.78rem' }}>
                                       <MapPin size={13} />
@@ -358,7 +368,7 @@ export default function AdminHojasRuta({ initialTransaccionId, onClearInitialTra
                                     </span>
                                   ) : '—'}
                                 </td>
-                                <td>{f.Fecha_hora ? new Date(f.Fecha_hora).toLocaleString('es-AR') : '—'}</td>
+                                <td data-label="Fecha / Hora">{f.Fecha_hora ? new Date(f.Fecha_hora).toLocaleString('es-AR') : '—'}</td>
                               </tr>
                             ))
                           )}

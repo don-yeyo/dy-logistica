@@ -5800,6 +5800,111 @@ body {
   .admin-main {
     padding: 16px;
   }
+
+  /* Grillas administrativas → Cards apiladas con labels y toolbar inferior en mobile */
+  .admin-table-wrap {
+    overflow-x: visible;
+    padding: 10px;
+  }
+
+  .admin-table,
+  .admin-table tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 100%;
+  }
+
+  .admin-table thead {
+    display: none;
+  }
+
+  .admin-table tbody tr {
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: var(--shadow-sm);
+    overflow: hidden;
+  }
+
+  .admin-table tbody tr:hover {
+    background: var(--surface);
+  }
+
+  .admin-table tbody td[data-label] {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--border);
+    text-align: right;
+    word-break: break-word;
+  }
+
+  .admin-table tbody td[data-label]::before {
+    content: attr(data-label);
+    font-size: 0.72rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+    text-align: left;
+    flex-shrink: 0;
+    max-width: 46%;
+    padding-top: 2px;
+  }
+
+  .admin-table tbody td.admin-cell-control {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: left;
+    gap: 6px;
+  }
+
+  .admin-table tbody td.admin-cell-control::before {
+    max-width: none;
+    padding-top: 0;
+  }
+
+  .admin-table tbody td.admin-cell-control select,
+  .admin-table tbody td.admin-cell-control .admin-input {
+    width: 100%;
+  }
+
+  .admin-table tbody td.admin-cell-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 14px;
+    background: var(--surface-hover);
+    border-top: 1px solid var(--border);
+    border-bottom: none;
+  }
+
+  .admin-table tbody td.admin-cell-actions .admin-btn {
+    min-height: 36px;
+  }
+
+  .admin-table tbody td:last-child {
+    border-bottom: none;
+  }
+
+  .admin-table tbody td.admin-empty-cell {
+    display: block;
+    text-align: center;
+    border-bottom: none;
+  }
+
+  .admin-table tbody tr:has(> td.admin-empty-cell) {
+    box-shadow: none;
+    background: transparent;
+    border: 1px dashed var(--border);
+  }
 }
 
 
