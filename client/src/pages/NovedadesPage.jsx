@@ -482,11 +482,13 @@ export default function NovedadesPage({ hojaRuta, selectedLugar, onChangeLugar }
                                     }}
                                   >
                                     <option value="">Seleccionar motivo...</option>
-                                    {(catalogos.motivos || []).map((m) => (
-                                      <option key={m.codigo} value={m.codigo}>
-                                        {m.descripcion}
-                                      </option>
-                                    ))}
+                                    {(catalogos.motivos || [])
+                                      .filter((m) => String(m.tipo_novedad || '').trim().toUpperCase() !== 'NO APLICA')
+                                      .map((m) => (
+                                        <option key={m.codigo} value={m.codigo}>
+                                          {m.descripcion}
+                                        </option>
+                                      ))}
                                   </select>
                                 </div>
 

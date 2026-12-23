@@ -129,6 +129,8 @@ describe('HojasRutaController V2.0', () => {
     expect(res.body.clientes_etapa).toHaveLength(2);
     expect(res.body.novedades).toHaveLength(1);
     expect(res.body.catalogos.motivos[0].tipo_novedad).toBe('ENTREGA o DEVOLUCION');
+    const motivosSql = pool.query.mock.calls[pool.query.mock.calls.length - 1][0];
+    expect(motivosSql).toContain("<> 'NO APLICA'");
 
     pool.query
       .mockResolvedValueOnce([[CHOFER]])
@@ -148,7 +150,8 @@ describe('HojasRutaController V2.0', () => {
           [
             { codigo: 2, descripcion: 'FALTANTE', tipo_novedad: 'ENTREGA' },
             { codigo: 11, descripcion: 'DEV LIBRE', tipo_novedad: 'DEVOLUCION' },
-            { codigo: 4, descripcion: 'ROTO', tipo_novedad: 'ENTREGA o DEVOLUCION' }
+            { codigo: 4, descripcion: 'ROTO', tipo_novedad: 'ENTREGA o DEVOLUCION' },
+            { codigo: 12, descripcion: 'DESCUENTO FINANCIERO', tipo_novedad: 'NO APLICA' }
           ]
         ])
         .mockResolvedValueOnce([
@@ -184,6 +187,15 @@ describe('HojasRutaController V2.0', () => {
       .set('x-user-email', CHOFER.email)
       .send({ novedades: [{ Productoid: 10, Cantidad: 1, codigo_motivo_dif: 4, Id_cliente: 50 }], deleted_ids: [] });
     expect(badTipo.status).toBe(400);
+
+    // Motivo clasificado como NO APLICA -> 400
+    setupCommon();
+    const noAplicaRes = await request(app)
+      .post('/api/hojas-ruta/2140486/novedades')
+      .set('x-user-email', CHOFER.email)
+      .send({ novedades: [{ Productoid: 10, Cantidad: 1, codigo_motivo_dif: 12, Id_cliente: 50 }], deleted_ids: [] });
+    expect(noAplicaRes.status).toBe(400);
+    expect(noAplicaRes.body.error).toContain('NO APLICA');
 
     // Múltiples remitos sin elegir -> 400
     setupCommon();

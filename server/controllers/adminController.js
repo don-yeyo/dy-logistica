@@ -8,7 +8,7 @@ const { signFirmaImagenUrl } = require('./remitosController');
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const VALID_ROLES = ['sysadmin', 'logistica', 'chofer'];
-const VALID_TIPO_NOVEDAD = ['ENTREGA', 'DEVOLUCION', 'ENTREGA o DEVOLUCION'];
+const VALID_TIPO_NOVEDAD = ['ENTREGA', 'DEVOLUCION', 'ENTREGA o DEVOLUCION', 'NO APLICA'];
 const ADMIN_DEFAULT_PAGE_SIZE = Math.max(parseInt(process.env.ADMIN_DEFAULT_PAGE_SIZE || '15', 10) || 15, 1);
 const ADMIN_MAX_PAGE_SIZE = Math.max(parseInt(process.env.ADMIN_MAX_PAGE_SIZE || '100', 10) || 100, 10);
 

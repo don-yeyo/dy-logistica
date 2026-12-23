@@ -8,7 +8,7 @@ import AdminPagination from './AdminPagination';
 import { Search, RotateCcw, Tags } from 'lucide-react';
 
 const DEFAULT_PAGE_SIZE = Number(import.meta.env.VITE_ADMIN_PAGE_SIZE || 15);
-const TIPO_OPTIONS = ['ENTREGA', 'DEVOLUCION', 'ENTREGA o DEVOLUCION'];
+const TIPO_OPTIONS = ['ENTREGA', 'DEVOLUCION', 'ENTREGA o DEVOLUCION', 'NO APLICA'];
 
 export default function AdminDevoluciones() {
   const [tab, setTab] = useState('novedades');
@@ -199,7 +199,7 @@ export default function AdminDevoluciones() {
           <div className="admin-card-header">
             <h3>Clasificación editable de Motivos (v2_MOTIVOS_NOVEDADES)</h3>
             <span className="admin-muted-text" style={{ fontSize: '0.82rem' }}>
-              Si el ERP completa MOTIVO_DIFERENCIA.TipoNovedad, tendrá prioridad.
+              Si el ERP completa MOTIVO_DIFERENCIA.TipoNovedad, tendrá prioridad. Los motivos marcados como &quot;NO APLICA&quot; no se muestran en la app de choferes.
             </span>
           </div>
           <div className="admin-table-wrap">

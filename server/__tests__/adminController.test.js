@@ -135,6 +135,24 @@ describe('AdminController V2.0', () => {
     expect(updMot.status).toBe(200);
     expect(updMot.body.motivo.tipo_novedad).toBe('DEVOLUCION');
 
+    // PUT ok con NO APLICA
+    pool.query.mockResolvedValueOnce([[LOGISTICA]]);
+    withAuditConnection.mockImplementationOnce(async (_u, fn) =>
+      fn({
+        query: jest.fn(async (sql) => {
+          if (sql.includes('SELECT codigo, activo')) return [[{ codigo: 12, activo: 1 }]];
+          if (sql.includes('UPDATE')) return [{ affectedRows: 1 }];
+          return [[{ codigo: 12, descripcion: 'DESCUENTO FINANCIERO', tipo_novedad: 'NO APLICA', activo: 1 }]];
+        })
+      })
+    );
+    const updMotNoAplica = await request(app)
+      .put('/api/admin/motivos-novedades/12')
+      .set('x-user-email', LOGISTICA.email)
+      .send({ tipo_novedad: 'NO APLICA' });
+    expect(updMotNoAplica.status).toBe(200);
+    expect(updMotNoAplica.body.motivo.tipo_novedad).toBe('NO APLICA');
+
     pool.query.mockResolvedValueOnce([[LOGISTICA]]);
     withAuditConnection.mockRejectedValueOnce(new Error('upd mot err'));
     expect((await request(app).put('/api/admin/motivos-novedades/4').set('x-user-email', LOGISTICA.email).send({ tipo_novedad: 'DEVOLUCION' })).status).toBe(500);

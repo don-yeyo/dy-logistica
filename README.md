@@ -37,7 +37,7 @@ Flujo encadenado de **5 pasos**: **Inicio (`Hojas de Ruta`) → Lugares (`Lugar 
 ### 2. Gestor de Escritorio (`sysadmin` y `logistica`)
 * **Dashboard V2.0**: KPIs de hojas de ruta activas, novedades (entregas vs devoluciones), balance de **cajones** y **pallets**, total de fotos de remitos firmados y usuarios activos.
 * **Hojas de Ruta**: listado paginado y detalle modal con pestañas de **Novedades**, **Retornables (Cajones + Pallets)** y **Firmas (miniatura con lightbox + coordenadas GPS)**.
-* **Novedades & Motivos**: listado paginado de `v2_HOJA_RUTA_NOVEDADES` + pestaña **Clasificación de Motivos** para editar `tipo_novedad` en `v2_MOTIVOS_NOVEDADES` (`ENTREGA`, `DEVOLUCION`, `ENTREGA o DEVOLUCION`).
+* **Novedades & Motivos**: listado paginado de `v2_HOJA_RUTA_NOVEDADES` + pestaña **Clasificación de Motivos** para editar `tipo_novedad` en `v2_MOTIVOS_NOVEDADES` (`ENTREGA`, `DEVOLUCION`, `ENTREGA o DEVOLUCION`, `NO APLICA`). Los motivos clasificados como `NO APLICA` se ocultan en la app móvil de choferes y no pueden utilizarse al guardar novedades.
 * **Retornables**: balance paginado de Cajones y Pallets con filtro *"Solo con diferencia"*.
 * **Usuarios y Roles** (`APP_USUARIOS`) y **Auditoría DB** (`AUDITORIA`, solo `sysadmin`, incluyendo los 15 triggers `v2_*`).
 

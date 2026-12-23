@@ -89,6 +89,12 @@ export async function saveDraftSection(
       const tipoMotivo = String(motivoMeta?.tipo_novedad || nv.tipo_novedad || 'ENTREGA o DEVOLUCION').trim();
       let tipoRegistro = nv.Tipo || null;
 
+      if (tipoMotivo.toUpperCase() === 'NO APLICA') {
+        throw new Error(
+          `El motivo "${motivoMeta?.descripcion || nv.Producto || 'seleccionado'}" está marcado como "NO APLICA" y no puede utilizarse en novedades.`
+        );
+      }
+
       if (tipoMotivo === 'ENTREGA o DEVOLUCION') {
         if (!['ENTREGA_ACTUAL', 'DEVOLUCION_ANTERIOR'].includes(tipoRegistro)) {
           throw new Error(

@@ -420,6 +420,7 @@ async function getNovedadesByTransaccion(req, res) {
        FROM \`${tables.MOTIVOS_NOVEDADES}\` vm
        LEFT JOIN MOTIVO_DIFERENCIA md ON CAST(TRIM(md.Codigo) AS UNSIGNED) = vm.codigo
        WHERE vm.activo = 1
+         AND UPPER(COALESCE(NULLIF(TRIM(md.TipoNovedad), ''), vm.tipo_novedad, 'ENTREGA o DEVOLUCION')) <> 'NO APLICA'
        ORDER BY vm.descripcion ASC`
     );
 
@@ -566,6 +567,13 @@ async function guardarNovedades(req, res) {
       let opItemId = nv.Operacionitemid_remito ? Number(nv.Operacionitemid_remito) : null;
       let idTxRemito = nv.Id_transaccion_remito ? Number(nv.Id_transaccion_remito) : null;
       let nroRemito = nv.Numeroremito ? String(nv.Numeroremito).trim().slice(0, 45) : null;
+
+      if (tipoMotivo.toUpperCase() === 'NO APLICA') {
+        return res.status(400).json({
+          ok: false,
+          error: `El motivo "${motivoMeta.descripcion}" está clasificado como "NO APLICA" y no puede utilizarse en novedades.`
+        });
+      }
 
       if (tipoMotivo === 'DEVOLUCION') {
         tipoRegistro = 'DEVOLUCION';
