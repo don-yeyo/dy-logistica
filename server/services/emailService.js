@@ -1,4 +1,5 @@
 const nodemailer = require('nodemailer');
+const { getTlsConfig } = require('@don-yeyo/security-kit');
 
 const CATEGORIA_LABELS = {
   MEJORA: 'Mejora funcional',
@@ -62,7 +63,7 @@ class EmailService {
         port: alertaPort,
         secure: isAlertaSecure,
         auth: { user: alertaUser, pass: alertaPass },
-        tls: { rejectUnauthorized: false },
+        tls: getTlsConfig({ envVar: 'SMTP_TLS_REJECT_UNAUTHORIZED' }),
         connectionTimeout: 10000,
         greetingTimeout: 10000,
         socketTimeout: 15000
@@ -83,7 +84,7 @@ class EmailService {
         port: smtpPort,
         secure: smtpSecure,
         auth: { user: smtpUser, pass: smtpPass },
-        tls: { rejectUnauthorized: false },
+        tls: getTlsConfig({ envVar: 'SMTP_TLS_REJECT_UNAUTHORIZED' }),
         connectionTimeout: 10000,
         greetingTimeout: 10000,
         socketTimeout: 15000

@@ -327,7 +327,7 @@ describe('HojasRutaController V2.0', () => {
     pool.query.mockResolvedValueOnce([[CHOFER]]).mockResolvedValueOnce([[HR_HEADER]]).mockRejectedValueOnce(new Error('err'));
     expect((await request(app).post('/api/hojas-ruta/2140486/novedades').set('x-user-email', CHOFER.email).send({ novedades: [], deleted_ids: [] })).status).toBe(500);
 
-    pool.query.mockResolvedValueOnce([[CHOFER]]).mockResolvedValueOnce([[HR_HEADER]]);
+    pool.query.mockResolvedValueOnce([[CHOFER]]);
     expect((await request(app).post('/api/hojas-ruta/2140486/novedades').set('x-user-email', CHOFER.email).send({ novedades: 'bad' })).status).toBe(400);
 
     pool.query.mockResolvedValueOnce([[CHOFER]]).mockResolvedValueOnce([[]]);

@@ -59,6 +59,17 @@ async function getMe(req, res) {
       console.warn(`[AuthController] No se pudieron consultar hojas de ruta activas: ${err.message}`);
     }
 
+    const realUser = req.realUser
+      ? {
+          id: req.realUser.id,
+          email: req.realUser.email,
+          nombre: req.realUser.nombre,
+          rol: req.realUser.rol,
+          organizacion_id: req.realUser.organizacion_id || null,
+          activo: req.realUser.activo
+        }
+      : null;
+
     return res.json({
       ok: true,
       user: {
@@ -72,6 +83,7 @@ async function getMe(req, res) {
         codigo_chofer: user.codigo_chofer || user.organizacion_codigo || null,
         activo: user.activo
       },
+      real_user: realUser,
       stats: {
         hojas_ruta_activas: activeRoutes
       }

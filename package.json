@@ -1,6 +1,6 @@
 {
   "name": "dy-logistica-app",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "PWA para choferes de Don Yeyo S.A. - Control y registro de firmas de remitos en ruta",
   "scripts": {
     "dev": "concurrently \"npm run dev --prefix server\" \"npm run dev --prefix client\"",
@@ -8,6 +8,8 @@
     "server": "npm run dev --prefix server",
     "client": "npm run dev --prefix client",
     "build": "npm install --prefix client --include=dev && npm run build --prefix client",
+    "lint": "npm run lint --prefix client",
+    "check:secrets": "node scripts/check-secrets.js",
     "start": "npm run start --prefix server",
     "prepare": "git config core.hooksPath .githooks || true",
     "test": "npm run test:unit",
@@ -15,9 +17,10 @@
     "test:unit:server": "jest --config server/jest.config.js --coverage",
     "test:unit:client": "jest --config client/jest.config.cjs --coverage",
     "test:e2e": "npm run test:e2e --prefix client",
-    "test:ci": "npm run test:unit && npm run test:e2e"
+    "test:ci": "npm run check:secrets && npm run lint && npm run test:unit && npm run test:e2e && npm run build"
   },
   "dependencies": {
+    "@don-yeyo/security-kit": "github:don-yeyo/dy-security-kit#v1.1.0",
     "axios": "^1.7.9",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
@@ -28,7 +31,8 @@
     "multer": "^1.4.5-lts.1",
     "mysql2": "^3.12.0",
     "nodemailer": "^10.6.1",
-    "serverless-http": "^3.2.0"
+    "serverless-http": "^3.2.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@babel/core": "^7.29.16",

@@ -3,6 +3,8 @@ const router = express.Router();
 const remitosController = require('../controllers/remitosController');
 const { authMiddleware, requireRole } = require('../middlewares/authMiddleware');
 const { upload } = require('../middlewares/uploadMiddleware');
+const { validateBody } = require('../middlewares/validate');
+const { firmaCreateSchema, firmaUpdateSchema, syncOfflineSchema } = require('../validations/schemas');
 
 // Descarga de fotografía de remito firmado con enlace firmado HMAC + TTL (para <img> sin header custom)
 router.get('/firmas/:firmaId/imagen', remitosController.getFirmaImagen);
@@ -18,11 +20,11 @@ router.post('/upload-foto', upload.single('foto'), remitosController.uploadFoto)
 
 // Módulo 4.2.4 V2.0: Firmas de remitos por etapa
 router.get('/firmas-etapa/:transaccionId', remitosController.getFirmasByEtapa);
-router.post('/firmas', remitosController.createFirma);
-router.patch('/firmas/:firmaId', remitosController.updateFirma);
+router.post('/firmas', validateBody(firmaCreateSchema), remitosController.createFirma);
+router.patch('/firmas/:firmaId', validateBody(firmaUpdateSchema), remitosController.updateFirma);
 router.delete('/firmas/:firmaId', remitosController.deleteFirma);
 
 // Sincronización de lote de firmas generadas offline
-router.post('/sync-offline', remitosController.syncOffline);
+router.post('/sync-offline', validateBody(syncOfflineSchema), remitosController.syncOffline);
 
 module.exports = router;

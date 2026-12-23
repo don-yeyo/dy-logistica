@@ -1,6 +1,7 @@
 const mysql = require('mysql2/promise');
 const dotenv = require('dotenv');
 const path = require('path');
+const { getTlsConfig } = require('@don-yeyo/security-kit');
 
 if (!process.env.DB_HOST) {
   dotenv.config({ path: path.join(__dirname, '..', '.env') });
@@ -22,7 +23,11 @@ const dbConfig = {
 };
 
 if (process.env.DB_SSL === 'true' || (dbConfig.host && dbConfig.host.includes('rds.amazonaws.com'))) {
-  dbConfig.ssl = { rejectUnauthorized: false };
+  if (process.env.DB_SSL_PROFILE || (dbConfig.host && dbConfig.host.includes('rds.amazonaws.com'))) {
+    dbConfig.ssl = process.env.DB_SSL_PROFILE || 'Amazon RDS';
+  } else {
+    dbConfig.ssl = getTlsConfig({ envVar: 'DB_SSL_REJECT_UNAUTHORIZED' });
+  }
 }
 
 let pool = null;

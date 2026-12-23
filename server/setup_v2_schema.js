@@ -15,6 +15,7 @@ const {
   getV2Tables,
   DEFAULT_MOTIVOS_SEED
 } = require('./config/v2Schema');
+const { getTlsConfig } = require('@don-yeyo/security-kit');
 
 function buildTriggerDefinitions(tables, prefix) {
   const safePfx = prefix.toLowerCase();
@@ -158,7 +159,10 @@ async function main() {
     user: process.env.DB_USER,
     password: process.env.DB_PASSWORD,
     database: process.env.DB_NAME,
-    ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : undefined
+    ssl:
+      process.env.DB_SSL === 'true' || (process.env.DB_HOST && process.env.DB_HOST.includes('rds.amazonaws.com'))
+        ? (process.env.DB_SSL_PROFILE || (process.env.DB_HOST && process.env.DB_HOST.includes('rds.amazonaws.com') ? 'Amazon RDS' : getTlsConfig({ envVar: 'DB_SSL_REJECT_UNAUTHORIZED' })))
+        : undefined
   });
 
   try {

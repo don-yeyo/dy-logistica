@@ -5,21 +5,27 @@ const morgan = require('morgan');
 const path = require('path');
 const dotenv = require('dotenv');
 const rateLimit = require('express-rate-limit');
+const { createStrictCorsOptions, redactSensitiveData } = require('@don-yeyo/security-kit');
 
 // Cargar variables de entorno si existen localmente
 dotenv.config({ path: path.join(__dirname, '.env') });
 
 const app = express();
 
+// Hardening base de Express
+app.set('trust proxy', 1);
+app.disable('x-powered-by');
+
 // Configuración de Seguridad y Middlewares
 app.use(helmet({
   crossOriginResourcePolicy: { policy: 'cross-origin' }
 }));
 
-app.use(cors({
-  origin: true,
-  credentials: true
-}));
+const corsAllowedHeaders = ['Content-Type', 'Authorization', 'X-Requested-With', 'x-impersonate-email', 'x-api-key'];
+if (process.env.NODE_ENV !== 'production') {
+  corsAllowedHeaders.push('x-user-email');
+}
+app.use(cors(createStrictCorsOptions({ allowedHeaders: corsAllowedHeaders })));
 
 if (process.env.NODE_ENV !== 'test') {
   app.use(morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev'));
@@ -76,7 +82,7 @@ const healthHandler = (req, res) => {
   res.json({
     ok: true,
     name: 'DY-LOGISTICA-API',
-    version: '1.0.0',
+    version: '2.1.0',
     timestamp: new Date().toISOString(),
     env: process.env.NODE_ENV || 'production',
     serverless: Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME),
@@ -95,12 +101,20 @@ app.use((req, res) => {
   });
 });
 
-// Manejador global de errores
+// Manejador global de errores (enmascarando datos sensibles)
 app.use((err, req, res, next) => {
-  console.error('[Error Global API]', err);
-  res.status(err.status || 500).json({
+  if (err && err.code === 'ERR_CORS_BLOCKED') {
+    return res.status(403).json({
+      ok: false,
+      error: 'Origen no autorizado por política CORS.'
+    });
+  }
+  const status = err.status || err.statusCode || 500;
+  const isProd = (process.env.NODE_ENV || '').toLowerCase() === 'production';
+  console.error('[Error Global API]', redactSensitiveData({ message: err?.message, code: err?.code, status }));
+  return res.status(status).json({
     ok: false,
-    error: err.message || 'Error interno del servidor.'
+    error: isProd && status >= 500 ? 'Error interno del servidor.' : (err.message || 'Error interno del servidor.')
   });
 });
 

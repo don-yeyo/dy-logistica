@@ -17,7 +17,10 @@ function resetGraphTokenCache() {
 }
 
 function buildAxiosTlsConfig() {
-  if (String(process.env.SHAREPOINT_ALLOW_INSECURE_TLS || 'false').toLowerCase() === 'true') {
+  if (
+    process.env.NODE_ENV !== 'production' &&
+    String(process.env.SHAREPOINT_ALLOW_INSECURE_TLS || 'false').toLowerCase() === 'true'
+  ) {
     return {
       httpsAgent: new https.Agent({ rejectUnauthorized: false })
     };

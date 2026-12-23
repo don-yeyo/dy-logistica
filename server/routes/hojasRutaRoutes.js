@@ -2,6 +2,8 @@ const express = require('express');
 const router = express.Router();
 const hojasRutaController = require('../controllers/hojasRutaController');
 const { authMiddleware, requireRole } = require('../middlewares/authMiddleware');
+const { validateBody } = require('../middlewares/validate');
+const { novedadesSaveSchema, retornablesSaveSchema } = require('../validations/schemas');
 
 // Todas las rutas operativas de la App Mobile son exclusivas del rol chofer
 router.use(authMiddleware, requireRole('chofer'));
@@ -14,12 +16,12 @@ router.get('/:transaccionId/lugares', hojasRutaController.getLugaresByTransaccio
 
 // Sección 4.2.1 V2.0: Novedades (unifica entregas y devoluciones)
 router.get('/:transaccionId/novedades', hojasRutaController.getNovedadesByTransaccion);
-router.post('/:transaccionId/novedades', hojasRutaController.guardarNovedades);
+router.post('/:transaccionId/novedades', validateBody(novedadesSaveSchema), hojasRutaController.guardarNovedades);
 
 // Sección 4.2.3 V2.0: Retornables (Cajones y Pallets) + alias /cajones
 router.get('/:transaccionId/retornables', hojasRutaController.getRetornablesByTransaccion);
-router.post('/:transaccionId/retornables', hojasRutaController.guardarRetornables);
+router.post('/:transaccionId/retornables', validateBody(retornablesSaveSchema), hojasRutaController.guardarRetornables);
 router.get('/:transaccionId/cajones', hojasRutaController.getCajonesByTransaccion);
-router.post('/:transaccionId/cajones', hojasRutaController.guardarCajones);
+router.post('/:transaccionId/cajones', validateBody(retornablesSaveSchema), hojasRutaController.guardarCajones);
 
 module.exports = router;

@@ -86,6 +86,33 @@ describe('App routes & AuthController', () => {
     expect(res.body.ok).toBe(false);
   });
 
+  test('GET /api/auth/users en producción exige Bearer token y sysadmin real', async () => {
+    const prevEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    const res = await request(app).get('/api/auth/users');
+    process.env.NODE_ENV = prevEnv;
+    expect(res.status).toBe(401);
+  });
+
+  test('CORS estricto bloquea orígenes no autorizados en producción', async () => {
+    const prevEnv = process.env.NODE_ENV;
+    const prevCors = process.env.CORS_ALLOWED_ORIGINS;
+    process.env.NODE_ENV = 'production';
+    process.env.CORS_ALLOWED_ORIGINS = 'https://dy-logistica2.netlify.app';
+    let prodApp;
+    jest.isolateModules(() => {
+      prodApp = require('../app');
+    });
+    const blockedRes = await request(prodApp)
+      .get('/api/health')
+      .set('Origin', 'https://malicioso.example.com');
+    process.env.NODE_ENV = prevEnv;
+    if (prevCors === undefined) delete process.env.CORS_ALLOWED_ORIGINS;
+    else process.env.CORS_ALLOWED_ORIGINS = prevCors;
+    expect(blockedRes.status).toBe(403);
+    expect(blockedRes.body.ok).toBe(false);
+  });
+
   test('app.js carga configuración production/development y UPLOAD_DIR custom', () => {
     const prevEnv = process.env.NODE_ENV;
     const prevUpload = process.env.UPLOAD_DIR;

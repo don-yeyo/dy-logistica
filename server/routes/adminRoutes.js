@@ -2,6 +2,12 @@ const express = require('express');
 const router = express.Router();
 const adminController = require('../controllers/adminController');
 const { authMiddleware, requireRole } = require('../middlewares/authMiddleware');
+const { validateBody } = require('../middlewares/validate');
+const {
+  motivoNovedadUpdateSchema,
+  usuarioCreateSchema,
+  usuarioUpdateSchema
+} = require('../validations/schemas');
 
 // Todo el módulo de escritorio requiere autenticación y rol sysadmin o logistica
 router.use(authMiddleware);
@@ -18,7 +24,7 @@ router.get('/novedades', adminController.getNovedadesAdmin);
 router.get('/devoluciones', adminController.getDevolucionesAdmin);
 
 router.get('/motivos-novedades', adminController.getMotivosNovedadesAdmin);
-router.put('/motivos-novedades/:codigo', adminController.updateMotivoNovedadAdmin);
+router.put('/motivos-novedades/:codigo', validateBody(motivoNovedadUpdateSchema), adminController.updateMotivoNovedadAdmin);
 
 router.get('/retornables', adminController.getRetornablesAdmin);
 router.get('/cajones', adminController.getCajonesAdmin);
@@ -26,8 +32,8 @@ router.get('/cajones', adminController.getCajonesAdmin);
 // Gestión de usuarios y mapeo con ORGANIZACION (ERP)
 router.get('/usuarios', adminController.getUsuarios);
 router.get('/organizaciones', adminController.getOrganizaciones);
-router.post('/usuarios', adminController.createUsuario);
-router.put('/usuarios/:id', adminController.updateUsuario);
+router.post('/usuarios', validateBody(usuarioCreateSchema), adminController.createUsuario);
+router.put('/usuarios/:id', validateBody(usuarioUpdateSchema), adminController.updateUsuario);
 router.delete('/usuarios/:id', adminController.deleteUsuario);
 
 // Auditoría completa (exclusivo sysadmin)

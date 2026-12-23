@@ -7,8 +7,10 @@ const { pool } = require('../config/db');
 const {
   authMiddleware,
   requireRole,
+  requireRealRole,
   apiKeyGuard,
-  resolveUserByEmail
+  resolveUserByEmail,
+  resolveEntraOrImpersonatedUser
 } = require('../middlewares/authMiddleware');
 
 function createMockRes() {
@@ -88,22 +90,146 @@ describe('authMiddleware', () => {
     expect(res1.statusCode).toBe(403);
 
     pool.query.mockResolvedValueOnce([[{ id: 2, email: 'inactivo@donyeyo.com.ar', activo: 0 }]]);
-    const req2 = { headers: { 'x-ms-client-principal-name': 'inactivo@donyeyo.com.ar' }, query: {} };
+    const req2 = { headers: { 'x-user-email': 'inactivo@donyeyo.com.ar' }, query: {} };
     const res2 = createMockRes();
     await authMiddleware(req2, res2, next1);
     expect(res2.statusCode).toBe(403);
     expect(next1).not.toHaveBeenCalled();
   });
 
-  test('authMiddleware asigna req.user y llama next() cuando está activo', async () => {
+  test('authMiddleware rechaza query mock_email y rechaza x-user-email en producción', async () => {
+    const reqMock = { headers: {}, query: { mock_email: 'ok@donyeyo.com.ar' } };
+    const resMock = createMockRes();
+    const next = jest.fn();
+    await authMiddleware(reqMock, resMock, next);
+    expect(resMock.statusCode).toBe(401);
+    expect(next).not.toHaveBeenCalled();
+
+    const prevEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    const reqProd = { headers: { 'x-user-email': 'ok@donyeyo.com.ar' }, query: {} };
+    const resProd = createMockRes();
+    await authMiddleware(reqProd, resProd, next);
+    process.env.NODE_ENV = prevEnv;
+    expect(resProd.statusCode).toBe(401);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  test('authMiddleware asigna req.user y soporta simulación controlada para sysadmin en dev/test', async () => {
     pool.query.mockResolvedValueOnce([[{ id: 3, email: 'ok@donyeyo.com.ar', rol: 'chofer', activo: 1 }]]);
-    const req = { headers: {}, query: { mock_email: ' OK@donyeyo.com.ar ' } };
+    const req = { headers: { 'x-user-email': ' OK@donyeyo.com.ar ' }, query: {} };
     const res = createMockRes();
     const next = jest.fn();
 
     await authMiddleware(req, res, next);
     expect(req.user.email).toBe('ok@donyeyo.com.ar');
+    expect(req.realUser.email).toBe('ok@donyeyo.com.ar');
     expect(next).toHaveBeenCalledTimes(1);
+
+    pool.query
+      .mockResolvedValueOnce([[{ id: 1, email: 'admin@donyeyo.com.ar', rol: 'sysadmin', activo: 1 }]])
+      .mockResolvedValueOnce([[{ id: 4, email: 'chofer@donyeyo.com.ar', rol: 'chofer', activo: 1 }]]);
+    const reqImp = {
+      headers: { 'x-user-email': 'admin@donyeyo.com.ar', 'x-impersonate-email': 'chofer@donyeyo.com.ar' },
+      query: {}
+    };
+    const resImp = createMockRes();
+    const nextImp = jest.fn();
+    await authMiddleware(reqImp, resImp, nextImp);
+    expect(reqImp.user.email).toBe('chofer@donyeyo.com.ar');
+    expect(reqImp.realUser.email).toBe('admin@donyeyo.com.ar');
+    expect(nextImp).toHaveBeenCalledTimes(1);
+
+    // requireRealRole autoriza al sysadmin aunque esté simulando chofer
+    const realGuard = requireRealRole('sysadmin');
+    const resReal = createMockRes();
+    const nextReal = jest.fn();
+    realGuard(reqImp, resReal, nextReal);
+    expect(nextReal).toHaveBeenCalledTimes(1);
+  });
+
+  test('authMiddleware retorna 403 si sysadmin intenta simular usuario inexistente y requireRealRole bloquea roles no autorizados', async () => {
+    pool.query
+      .mockResolvedValueOnce([[{ id: 1, email: 'admin@donyeyo.com.ar', rol: 'sysadmin', activo: 1 }]])
+      .mockResolvedValueOnce([[]])
+      .mockResolvedValueOnce([[]]);
+    const req = {
+      headers: { 'x-user-email': 'admin@donyeyo.com.ar', 'x-impersonate-email': 'ghost@donyeyo.com.ar' },
+      query: {}
+    };
+    const res = createMockRes();
+    const next = jest.fn();
+    await authMiddleware(req, res, next);
+    expect(res.statusCode).toBe(403);
+    expect(next).not.toHaveBeenCalled();
+
+    // Bearer token inválido pasa por createEntraAuthMiddleware -> 401
+    const prevTenant = process.env.AZURE_AD_TENANT_ID;
+    const prevClient = process.env.AZURE_AD_CLIENT_ID;
+    process.env.AZURE_AD_TENANT_ID = '00000000-0000-0000-0000-000000000001';
+    process.env.AZURE_AD_CLIENT_ID = '00000000-0000-0000-0000-000000000002';
+    const reqBearer = { headers: { authorization: 'Bearer invalid.jwt.token' }, query: {} };
+    const resBearer = createMockRes();
+    await authMiddleware(reqBearer, resBearer, next);
+    process.env.AZURE_AD_TENANT_ID = prevTenant;
+    process.env.AZURE_AD_CLIENT_ID = prevClient;
+    expect(resBearer.statusCode).toBe(401);
+
+    // requireRealRole bloquea chofer
+    const realGuard = requireRealRole('sysadmin');
+    const resDeny = createMockRes();
+    realGuard({ user: { rol: 'chofer' } }, resDeny, next);
+    expect(resDeny.statusCode).toBe(403);
+
+    // Error inesperado en authMiddleware -> 500
+    const reqErr = { headers: { 'x-user-email': 'boom@donyeyo.com.ar' }, query: {} };
+    Object.defineProperty(reqErr.headers, 'x-impersonate-email', {
+      get() {
+        throw new Error('header crash');
+      }
+    });
+    pool.query.mockResolvedValueOnce([[{ id: 1, email: 'boom@donyeyo.com.ar', rol: 'sysadmin', activo: 1 }]]);
+    const resErr = createMockRes();
+    await authMiddleware(reqErr, resErr, next);
+    expect(resErr.statusCode).toBe(500);
+  });
+
+  test('resolveEntraOrImpersonatedUser valida usuario, estado y simulación sysadmin', async () => {
+    const prevImp = process.env.ALLOW_SYSADMIN_IMPERSONATION;
+    process.env.ALLOW_SYSADMIN_IMPERSONATION = 'true';
+
+    pool.query.mockResolvedValueOnce([[]]).mockResolvedValueOnce([[]]);
+    await expect(resolveEntraOrImpersonatedUser({ email: 'no@donyeyo.com.ar' }, { headers: {} })).rejects.toMatchObject({ statusCode: 403 });
+
+    pool.query.mockResolvedValueOnce([[{ id: 2, email: 'off@donyeyo.com.ar', rol: 'chofer', activo: 0 }]]);
+    await expect(resolveEntraOrImpersonatedUser({ email: 'off@donyeyo.com.ar' }, { headers: {} })).rejects.toMatchObject({ statusCode: 403 });
+
+    pool.query.mockResolvedValueOnce([[{ id: 3, email: 'ok@donyeyo.com.ar', rol: 'chofer', activo: 1 }]]);
+    const reqNormal = { headers: {} };
+    const uNormal = await resolveEntraOrImpersonatedUser({ email: 'ok@donyeyo.com.ar' }, reqNormal);
+    expect(uNormal.email).toBe('ok@donyeyo.com.ar');
+    expect(reqNormal.realUser.email).toBe('ok@donyeyo.com.ar');
+
+    pool.query
+      .mockResolvedValueOnce([[{ id: 1, email: 'admin@donyeyo.com.ar', rol: 'sysadmin', activo: 1 }]])
+      .mockResolvedValueOnce([[{ id: 4, email: 'ch@donyeyo.com.ar', rol: 'chofer', activo: 1 }]]);
+    const reqImp = { headers: { 'x-impersonate-email': 'ch@donyeyo.com.ar' } };
+    const uImp = await resolveEntraOrImpersonatedUser({ email: 'admin@donyeyo.com.ar' }, reqImp);
+    expect(uImp.email).toBe('ch@donyeyo.com.ar');
+    expect(reqImp.realUser.email).toBe('admin@donyeyo.com.ar');
+
+    pool.query
+      .mockResolvedValueOnce([[{ id: 1, email: 'admin@donyeyo.com.ar', rol: 'sysadmin', activo: 1 }]])
+      .mockResolvedValueOnce([[{ id: 5, email: 'inact@donyeyo.com.ar', rol: 'chofer', activo: 0 }]]);
+    await expect(
+      resolveEntraOrImpersonatedUser(
+        { email: 'admin@donyeyo.com.ar' },
+        { headers: { 'x-impersonate-email': 'inact@donyeyo.com.ar' } }
+      )
+    ).rejects.toMatchObject({ statusCode: 403 });
+
+    if (prevImp === undefined) delete process.env.ALLOW_SYSADMIN_IMPERSONATION;
+    else process.env.ALLOW_SYSADMIN_IMPERSONATION = prevImp;
   });
 
   test('requireRole valida roles permitidos', () => {
