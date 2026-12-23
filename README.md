@@ -90,6 +90,7 @@ Script SQL de referencia: [`docs/v2_schema.sql`](docs/v2_schema.sql).
 | `VITE_API_URL` | `/api` |
 | `VITE_AZURE_AD_CLIENT_ID`, `VITE_AZURE_AD_TENANT_ID`, `VITE_AZURE_AD_REDIRECT_URI` | SSO Entra ID (`https://dy-logistica2.netlify.app` en producción V2) |
 | `VITE_MOCK_AUTH`, `VITE_ENABLE_USER_IMPERSONATION` | `false` en producción |
+| `VITE_LOCAL_BYPASS_EMAIL` | *(Opcional)* email de bypass directo solo en `localhost` en modo desarrollo (`vite dev`); ignorado en producción y en tests E2E |
 | `VITE_GEO_TIMEOUT_MS` | `8000` — timeout en ms para captura GPS en `FirmasPage` |
 | `VITE_ADMIN_PAGE_SIZE`, `VITE_UNSAVED_REMINDER_SECONDS`, `VITE_API_TIMEOUT_MS` | Paginación, recordatorio y timeout HTTP |
 | `VITE_IMAGE_COMPRESSION_QUALITY`, `VITE_IMAGE_MAX_WIDTH`, `VITE_IMAGE_MAX_HEIGHT` | Compresión de fotos en cliente |

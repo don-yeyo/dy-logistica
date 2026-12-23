@@ -13,10 +13,20 @@ import { getPendingControls, clearPendingControls } from '../services/offlineSto
 import { syncPendingOfflineQueue } from '../services/offlineSync';
 import { clearAllDrafts } from '../services/draftStorage';
 
+function isLocalhostEnv() {
+  if (typeof window === 'undefined' || !window.location) return false;
+  const host = String(window.location.hostname || '').toLowerCase();
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1';
+}
+
 const AuthContext = createContext(null);
 const IMPERSONATION_ENABLED =
   import.meta.env.VITE_ENABLE_USER_IMPERSONATION === 'true' ||
   import.meta.env.VITE_MOCK_AUTH === 'true';
+const LOCAL_BYPASS_EMAIL =
+  import.meta.env.DEV && import.meta.env.MODE !== 'test' && isLocalhostEnv()
+    ? String(import.meta.env.VITE_LOCAL_BYPASS_EMAIL || '').trim()
+    : '';
 
 // Instancia y promesa de inicialización de MSAL
 let msalInstance = null;
@@ -165,6 +175,19 @@ export function AuthProvider({ children }) {
       const impersonatedEmail = IMPERSONATION_ENABLED ? localStorage.getItem('dy_impersonated_email') : null;
 
       try {
+        if (LOCAL_BYPASS_EMAIL) {
+          if (!storedEmail || storedEmail.toLowerCase() !== LOCAL_BYPASS_EMAIL.toLowerCase()) {
+            localStorage.removeItem('dy_selected_hoja_ruta');
+            localStorage.removeItem('dy_selected_lugar');
+            localStorage.removeItem('dy_impersonated_email');
+          }
+          if (active) {
+            setIsImpersonating(true);
+            await loadUser(LOCAL_BYPASS_EMAIL);
+          }
+          return;
+        }
+
         if (impersonatedEmail) {
           if (active) {
             setIsImpersonating(true);
@@ -292,6 +315,9 @@ export function AuthProvider({ children }) {
     setIsImpersonating(false);
     setUser(null);
     setError(null);
+    if (LOCAL_BYPASS_EMAIL) {
+      return;
+    }
     const instance = await ensureMsalInitialized();
     if (instance && instance.getAllAccounts().length > 0) {
       try {
