@@ -1,0 +1,64 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    image: ${APP_IMAGE_NAME:-dy-app-api}:${APP_IMAGE_TAG:-latest}
+    container_name: ${APP_CONTAINER_NAME:-dy-app-api}
+    restart: unless-stopped
+    env_file:
+      - ${APP_ENV_FILE:-./server/.env}
+    environment:
+      PORT: ${PORT:-5000}
+    ports:
+      - "127.0.0.1:${API_BIND_PORT:-5000}:${PORT:-5000}"
+    mem_limit: ${API_MEM_LIMIT:-256m}
+    cpus: ${API_CPUS:-0.5}
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:' + (process.env.PORT || 5000) + '/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\""]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    networks:
+      - dy-app-net
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  db:
+    profiles:
+      - local-db
+    image: mysql:8.0
+    container_name: ${DB_CONTAINER_NAME:-dy-app-db}
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Configura MYSQL_ROOT_PASSWORD en tu .env}
+      MYSQL_DATABASE: ${DB_NAME:-dy_app_db}
+      MYSQL_USER: ${DB_USER:-app_user}
+      MYSQL_PASSWORD: ${DB_PASS:?Configura DB_PASS en tu .env}
+    ports:
+      - "127.0.0.1:${DB_BIND_PORT:-3306}:3306"
+    volumes:
+      - dy_app_db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - dy-app-net
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  dy_app_db_data:
+
+networks:
+  dy-app-net:
+    driver: bridge

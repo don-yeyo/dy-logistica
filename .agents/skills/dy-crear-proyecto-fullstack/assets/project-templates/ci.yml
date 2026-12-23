@@ -1,0 +1,52 @@
+name: CI - Calidad, Seguridad y E2E
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Instalar dependencias (root, server y client)
+        run: npm run install-all
+
+      - name: Verificar secretos y archivos prohibidos
+        run: npm run check:secrets
+
+      - name: Ejecutar linter del cliente
+        run: npm run lint
+
+      - name: Ejecutar tests unitarios
+        run: npm run test:unit
+
+      - name: Instalar Chromium para Playwright
+        run: npx --prefix client playwright install --with-deps chromium
+
+      - name: Ejecutar tests E2E con Playwright
+        run: npm run test:e2e
+        env:
+          CI: true
+
+      - name: Subir reporte de Playwright
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright-report
+          path: client/playwright-report/
+          retention-days: 30
+
+      - name: Verificar build de producción del cliente
+        run: npm run build
