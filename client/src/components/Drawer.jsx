@@ -27,7 +27,19 @@ export default function Drawer({
   selectedHojaRuta,
   selectedLugar
 }) {
-  const { user, logout, impersonationEnabled, availableUsers, impersonateUser } = useAuth();
+  const {
+    user,
+    realUser,
+    isImpersonating,
+    logout,
+    impersonationEnabled,
+    availableUsers,
+    impersonateUser,
+    stopImpersonating
+  } = useAuth();
+  const showStopImpersonating = Boolean(
+    isImpersonating && realUser && realUser.email && realUser.email !== user?.email
+  );
   const { theme, toggleTheme } = useTheme();
 
   const menuItems = [
@@ -114,7 +126,7 @@ export default function Drawer({
             {impersonationEnabled && availableUsers.length > 0 && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '6px' }}>
                 <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-                  Simular Usuario (Gestación)
+                  Simular Usuario (Testing)
                 </span>
                 <select
                   value={user?.email || ''}
@@ -142,6 +154,27 @@ export default function Drawer({
                     </option>
                   ))}
                 </select>
+                {showStopImpersonating && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      stopImpersonating();
+                    }}
+                    style={{
+                      height: '36px',
+                      borderRadius: '10px',
+                      border: '1px solid #d97706',
+                      background: '#fef3c7',
+                      color: '#92400e',
+                      fontSize: '0.8rem',
+                      fontWeight: 700,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    Volver a SysAdmin
+                  </button>
+                )}
               </div>
             )}
 

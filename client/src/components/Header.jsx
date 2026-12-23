@@ -10,7 +10,8 @@ import {
   WifiOff,
   RefreshCw,
   HelpCircle,
-  Lightbulb
+  Lightbulb,
+  UserCheck
 } from 'lucide-react';
 import logo from '../assets/logo-don-yeyo-png-sin-fondo.png';
 import pkg from '../../package.json';
@@ -18,7 +19,23 @@ import pkg from '../../package.json';
 const appVersion = pkg.version;
 
   export default function Header({ onMenuClick, onOpenHelp, onOpenSugerencia }) {
-    const { user, logout, isOnline, pendingSyncCount, syncing, triggerSyncOffline } = useAuth();
+    const {
+      user,
+      realUser,
+      isImpersonating,
+      impersonationEnabled,
+      availableUsers,
+      impersonateUser,
+      stopImpersonating,
+      logout,
+      isOnline,
+      pendingSyncCount,
+      syncing,
+      triggerSyncOffline
+    } = useAuth();
+    const showStopImpersonating = Boolean(
+      isImpersonating && realUser && realUser.email && realUser.email !== user?.email
+    );
     const { theme, toggleTheme } = useTheme();
     const [showUserDropdown, setShowUserDropdown] = useState(false);
     const dropdownRef = useRef(null);
@@ -186,6 +203,68 @@ const appVersion = pkg.version;
                         {user?.email}
                       </p>
                     </div>
+
+                    {impersonationEnabled && availableUsers.length > 0 && (
+                      <div style={{ padding: '8px 10px', borderBottom: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                        <label
+                          htmlFor="header-impersonate-select"
+                          style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '5px' }}
+                        >
+                          <UserCheck size={13} />
+                          <span>Simular Usuario (Testing)</span>
+                        </label>
+                        <select
+                          id="header-impersonate-select"
+                          value={user?.email || ''}
+                          onChange={(e) => {
+                            const targetEmail = e.target.value;
+                            if (targetEmail && targetEmail !== user?.email) {
+                              setShowUserDropdown(false);
+                              impersonateUser(targetEmail);
+                            }
+                          }}
+                          style={{
+                            width: '100%',
+                            height: '36px',
+                            padding: '0 8px',
+                            borderRadius: '8px',
+                            border: '1px solid var(--border)',
+                            background: 'var(--surface)',
+                            color: 'var(--text)',
+                            fontSize: '0.8rem',
+                            fontWeight: 600
+                          }}
+                        >
+                          {availableUsers.map((u) => (
+                            <option key={u.id} value={u.email}>
+                              {u.nombre} ({u.rol})
+                            </option>
+                          ))}
+                        </select>
+                        {showStopImpersonating && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowUserDropdown(false);
+                              stopImpersonating();
+                            }}
+                            style={{
+                              width: '100%',
+                              padding: '7px 10px',
+                              borderRadius: '8px',
+                              border: '1px solid #d97706',
+                              background: '#fef3c7',
+                              color: '#92400e',
+                              fontSize: '0.78rem',
+                              fontWeight: 700,
+                              cursor: 'pointer'
+                            }}
+                          >
+                            Volver a SysAdmin
+                          </button>
+                        )}
+                      </div>
+                    )}
 
                     {onOpenSugerencia && (
                       <button

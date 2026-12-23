@@ -20,9 +20,11 @@ function isLocalhostEnv() {
 }
 
 const AuthContext = createContext(null);
-const IMPERSONATION_ENABLED =
+const ENV_IMPERSONATION_ENABLED =
   import.meta.env.VITE_ENABLE_USER_IMPERSONATION === 'true' ||
   import.meta.env.VITE_MOCK_AUTH === 'true';
+const SYSADMIN_IMPERSONATION_ENABLED =
+  import.meta.env.VITE_ALLOW_SYSADMIN_IMPERSONATION !== 'false';
 const LOCAL_BYPASS_EMAIL =
   import.meta.env.DEV && import.meta.env.MODE !== 'test' && isLocalhostEnv()
     ? String(import.meta.env.VITE_LOCAL_BYPASS_EMAIL || '').trim()
@@ -53,6 +55,7 @@ async function ensureMsalInitialized() {
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
+  const [realUser, setRealUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
@@ -60,12 +63,17 @@ export function AuthProvider({ children }) {
   const [syncing, setSyncing] = useState(false);
   const [availableUsers, setAvailableUsers] = useState([]);
   const [isImpersonating, setIsImpersonating] = useState(() =>
-    Boolean(IMPERSONATION_ENABLED && localStorage.getItem('dy_impersonated_email'))
+    Boolean((ENV_IMPERSONATION_ENABLED || SYSADMIN_IMPERSONATION_ENABLED) && localStorage.getItem('dy_impersonated_email'))
   );
   const syncingRef = useRef(false);
 
+  const isRealSysadmin =
+    realUser?.rol === 'sysadmin' || (!isImpersonating && user?.rol === 'sysadmin');
+  const canImpersonate =
+    ENV_IMPERSONATION_ENABLED || (SYSADMIN_IMPERSONATION_ENABLED && isRealSysadmin);
+
   const refreshAvailableUsers = useCallback(async () => {
-    if (!IMPERSONATION_ENABLED) return;
+    if (!canImpersonate) return;
     try {
       const res = await fetchUsersList();
       if (res && Array.isArray(res.users)) {
@@ -74,7 +82,15 @@ export function AuthProvider({ children }) {
     } catch (err) {
       console.warn('[AuthContext] No se pudo obtener lista de usuarios para simulación:', err.message);
     }
-  }, []);
+  }, [canImpersonate]);
+
+  useEffect(() => {
+    if (canImpersonate) {
+      refreshAvailableUsers();
+    } else {
+      setAvailableUsers([]);
+    }
+  }, [canImpersonate, refreshAvailableUsers]);
 
   // Actualizar contador de pendientes
   const refreshPendingCount = useCallback(async () => {
@@ -113,7 +129,7 @@ export function AuthProvider({ children }) {
   }, [refreshPendingCount]);
 
   // Cargar usuario autenticado inicial
-  const loadUser = useCallback(async (email) => {
+  const loadUser = useCallback(async (email, { asRealUser = false } = {}) => {
     try {
       setLoading(true);
       setError(null);
@@ -126,26 +142,46 @@ export function AuthProvider({ children }) {
           localStorage.setItem('dy_user_rol', data.user.rol);
         }
         setUser(data.user);
+        if (asRealUser) {
+          setRealUser(data.user);
+          localStorage.setItem('dy_real_user_email', data.user.email);
+          if (data.user.rol) {
+            localStorage.setItem('dy_real_user_rol', data.user.rol);
+          }
+        }
+        return data.user;
       }
+      return null;
     } catch (err) {
       console.warn('[AuthContext] Error al cargar usuario:', err.message);
       const storedEmail = localStorage.getItem('dy_user_email');
       const storedRol = localStorage.getItem('dy_user_rol') || 'chofer';
       if (storedEmail && !navigator.onLine) {
         // Fallback offline cuando no hay red
-        setUser({
+        const offlineUser = {
           id: 1,
           email: storedEmail,
           nombre: storedEmail.split('@')[0],
           codigo_chofer: null,
           rol: storedRol,
           activo: 1
-        });
+        };
+        setUser(offlineUser);
+        if (asRealUser) {
+          setRealUser(offlineUser);
+        }
+        return offlineUser;
       } else {
         localStorage.removeItem('dy_user_email');
         localStorage.removeItem('dy_user_rol');
         setUser(null);
+        if (asRealUser) {
+          setRealUser(null);
+          localStorage.removeItem('dy_real_user_email');
+          localStorage.removeItem('dy_real_user_rol');
+        }
         setError(err.response?.data?.error || 'No se pudo validar el acceso del usuario.');
+        return null;
       }
     } finally {
       setLoading(false);
@@ -172,26 +208,39 @@ export function AuthProvider({ children }) {
 
     const restoreSession = async () => {
       const storedEmail = localStorage.getItem('dy_user_email');
-      const impersonatedEmail = IMPERSONATION_ENABLED ? localStorage.getItem('dy_impersonated_email') : null;
+      const storedRealEmail = localStorage.getItem('dy_real_user_email');
+      const storedImpersonated = localStorage.getItem('dy_impersonated_email');
 
       try {
         if (LOCAL_BYPASS_EMAIL) {
-          if (!storedEmail || storedEmail.toLowerCase() !== LOCAL_BYPASS_EMAIL.toLowerCase()) {
+          let activeImpersonated = storedImpersonated;
+          if (!storedRealEmail || storedRealEmail.toLowerCase() !== LOCAL_BYPASS_EMAIL.toLowerCase()) {
             localStorage.removeItem('dy_selected_hoja_ruta');
             localStorage.removeItem('dy_selected_lugar');
             localStorage.removeItem('dy_impersonated_email');
+            activeImpersonated = null;
           }
           if (active) {
-            setIsImpersonating(true);
-            await loadUser(LOCAL_BYPASS_EMAIL);
+            const realLoaded = await loadUser(LOCAL_BYPASS_EMAIL, { asRealUser: true });
+            const canResumeImp =
+              activeImpersonated &&
+              activeImpersonated.toLowerCase() !== LOCAL_BYPASS_EMAIL.toLowerCase() &&
+              (ENV_IMPERSONATION_ENABLED || (SYSADMIN_IMPERSONATION_ENABLED && realLoaded?.rol === 'sysadmin'));
+            if (canResumeImp) {
+              setIsImpersonating(true);
+              await loadUser(activeImpersonated);
+            } else {
+              localStorage.removeItem('dy_impersonated_email');
+              setIsImpersonating(false);
+            }
           }
           return;
         }
 
-        if (impersonatedEmail) {
+        if (ENV_IMPERSONATION_ENABLED && storedImpersonated) {
           if (active) {
             setIsImpersonating(true);
-            await loadUser(impersonatedEmail);
+            await loadUser(storedImpersonated);
           }
           return;
         }
@@ -216,17 +265,32 @@ export function AuthProvider({ children }) {
               });
               const msalEmail = account.username || account.idTokenClaims?.email || storedEmail;
               if (msalEmail && active) {
-                await loadUser(msalEmail);
+                const realLoaded = await loadUser(msalEmail, { asRealUser: true });
+                const canResumeImp =
+                  storedImpersonated &&
+                  storedImpersonated.toLowerCase() !== msalEmail.toLowerCase() &&
+                  SYSADMIN_IMPERSONATION_ENABLED &&
+                  realLoaded?.rol === 'sysadmin';
+                if (canResumeImp) {
+                  setIsImpersonating(true);
+                  await loadUser(storedImpersonated);
+                } else {
+                  localStorage.removeItem('dy_impersonated_email');
+                  setIsImpersonating(false);
+                }
                 return;
               }
             } catch (silentErr) {
               console.info('[MSAL] Sesión expirada o requiere nueva autenticación:', silentErr.message);
-              if (storedEmail && IMPERSONATION_ENABLED && active) {
+              if (storedEmail && ENV_IMPERSONATION_ENABLED && active) {
                 await loadUser(storedEmail);
                 return;
               }
               localStorage.removeItem('dy_user_email');
               localStorage.removeItem('dy_user_rol');
+              localStorage.removeItem('dy_real_user_email');
+              localStorage.removeItem('dy_real_user_rol');
+              localStorage.removeItem('dy_impersonated_email');
               if (active) setLoading(false);
               return;
             }
@@ -234,13 +298,16 @@ export function AuthProvider({ children }) {
         }
 
         // Modo gestación/desarrollo o contingencia offline con sesión previa
-        if (storedEmail && (IMPERSONATION_ENABLED || !navigator.onLine)) {
+        if (storedEmail && (ENV_IMPERSONATION_ENABLED || !navigator.onLine)) {
           if (active) await loadUser(storedEmail);
           return;
         }
 
         localStorage.removeItem('dy_user_email');
         localStorage.removeItem('dy_user_rol');
+        localStorage.removeItem('dy_real_user_email');
+        localStorage.removeItem('dy_real_user_rol');
+        localStorage.removeItem('dy_impersonated_email');
         if (active) setLoading(false);
       } catch (err) {
         console.warn('[AuthContext] Error restaurando sesión:', err.message);
@@ -249,7 +316,6 @@ export function AuthProvider({ children }) {
     };
 
     restoreSession();
-    refreshAvailableUsers();
     refreshPendingCount();
 
     return () => {
@@ -257,7 +323,7 @@ export function AuthProvider({ children }) {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [loadUser, refreshAvailableUsers, refreshPendingCount, triggerSyncOffline]);
+  }, [loadUser, refreshPendingCount, triggerSyncOffline]);
 
   // Login con Microsoft Entra ID (Popup SSO)
   const loginWithMicrosoft = async () => {
@@ -280,7 +346,9 @@ export function AuthProvider({ children }) {
         throw new Error('No se pudo obtener el correo corporativo desde la cuenta de Microsoft.');
       }
 
-      await loadUser(email);
+      localStorage.removeItem('dy_impersonated_email');
+      setIsImpersonating(false);
+      await loadUser(email, { asRealUser: true });
     } catch (err) {
       console.error('[MSAL] Error en login Microsoft:', err);
       setError(err.message || 'No se pudo completar el inicio de sesión con Microsoft.');
@@ -289,15 +357,38 @@ export function AuthProvider({ children }) {
     }
   };
 
-  // Simular ingreso con otro usuario (solo cuando el bypass de gestación está habilitado)
+  // Volver al usuario real autenticado (sysadmin)
+  const stopImpersonating = useCallback(async () => {
+    const fallbackEmail = realUser?.email || localStorage.getItem('dy_real_user_email');
+    localStorage.removeItem('dy_impersonated_email');
+    localStorage.removeItem('dy_selected_hoja_ruta');
+    localStorage.removeItem('dy_selected_lugar');
+    setIsImpersonating(false);
+    if (fallbackEmail) {
+      await loadUser(fallbackEmail, { asRealUser: true });
+    }
+  }, [realUser?.email, loadUser]);
+
+  // Simular ingreso con otro usuario (entorno dev o sysadmin durante testing)
   const impersonateUser = useCallback(async (email) => {
-    if (!IMPERSONATION_ENABLED || !email) return;
+    if (!canImpersonate || !email) return;
+    if (realUser?.email && email.toLowerCase() === realUser.email.toLowerCase()) {
+      await stopImpersonating();
+      return;
+    }
+    if (!realUser && user) {
+      setRealUser(user);
+      localStorage.setItem('dy_real_user_email', user.email);
+      if (user.rol) {
+        localStorage.setItem('dy_real_user_rol', user.rol);
+      }
+    }
     localStorage.removeItem('dy_selected_hoja_ruta');
     localStorage.removeItem('dy_selected_lugar');
     localStorage.setItem('dy_impersonated_email', email);
     setIsImpersonating(true);
     await loadUser(email);
-  }, [loadUser]);
+  }, [canImpersonate, realUser, user, stopImpersonating, loadUser]);
 
   // Login Mock / Switcher para desarrollo
   const loginMock = async (email) => {
@@ -308,11 +399,14 @@ export function AuthProvider({ children }) {
   const logout = async () => {
     localStorage.removeItem('dy_user_email');
     localStorage.removeItem('dy_user_rol');
+    localStorage.removeItem('dy_real_user_email');
+    localStorage.removeItem('dy_real_user_rol');
     localStorage.removeItem('dy_impersonated_email');
     localStorage.removeItem('dy_selected_hoja_ruta');
     localStorage.removeItem('dy_selected_lugar');
     clearAllDrafts();
     setIsImpersonating(false);
+    setRealUser(null);
     setUser(null);
     setError(null);
     if (LOCAL_BYPASS_EMAIL) {
@@ -330,16 +424,19 @@ export function AuthProvider({ children }) {
 
   const value = {
     user,
+    realUser,
     loading,
     error,
     setError,
     isOnline,
     pendingSyncCount,
     syncing,
-    impersonationEnabled: IMPERSONATION_ENABLED,
+    impersonationEnabled: canImpersonate,
+    loginImpersonationEnabled: ENV_IMPERSONATION_ENABLED,
     isImpersonating,
     availableUsers,
     impersonateUser,
+    stopImpersonating,
     refreshAvailableUsers,
     loginWithMicrosoft,
     loginMock,

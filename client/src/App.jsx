@@ -38,7 +38,17 @@ const SECTION_LABELS = {
 };
 
 export default function App() {
-  const { user, loading, refreshPendingCount } = useAuth();
+  const {
+    user,
+    realUser,
+    isImpersonating,
+    stopImpersonating,
+    loading,
+    refreshPendingCount
+  } = useAuth();
+  const showStopImpersonating = Boolean(
+    isImpersonating && realUser && realUser.email && realUser.email !== user?.email
+  );
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isSugerenciaOpen, setIsSugerenciaOpen] = useState(false);
@@ -361,6 +371,45 @@ export default function App() {
       />
 
       <OfflineBanner />
+
+      {showStopImpersonating && (
+        <div
+          role="status"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+            padding: '8px 12px',
+            background: '#fef3c7',
+            color: '#92400e',
+            borderBottom: '1px solid #fcd34d',
+            fontSize: '0.78rem',
+            fontWeight: 600
+          }}
+        >
+          <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            Simulando: <strong>{user?.nombre}</strong> ({user?.rol})
+          </span>
+          <button
+            type="button"
+            onClick={() => stopImpersonating()}
+            style={{
+              flexShrink: 0,
+              padding: '4px 10px',
+              borderRadius: '8px',
+              border: '1px solid #d97706',
+              background: '#ffffff',
+              color: '#92400e',
+              fontSize: '0.75rem',
+              fontWeight: 700,
+              cursor: 'pointer'
+            }}
+          >
+            Volver a SysAdmin
+          </button>
+        </div>
+      )}
 
       <main
         className={`main-content${showGlobalSaveFab ? ' has-fab-clearance' : ''}`}

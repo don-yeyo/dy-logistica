@@ -7,7 +7,7 @@ import logo from '../assets/logo-don-yeyo-png-sin-fondo.png';
 import microsoftLogo from '../assets/microsoft-logo.png';
 
 export default function Login() {
-  const { loginWithMicrosoft, impersonateUser, availableUsers, impersonationEnabled, loading, error, setError } = useAuth();
+  const { loginWithMicrosoft, impersonateUser, availableUsers, loginImpersonationEnabled, loading, error, setError } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const [testUsers, setTestUsers] = useState([]);
   const [selectedMockEmail, setSelectedMockEmail] = useState(
@@ -15,7 +15,7 @@ export default function Login() {
   );
 
   useEffect(() => {
-    if (!impersonationEnabled) return;
+    if (!loginImpersonationEnabled) return;
     if (availableUsers && availableUsers.length > 0) {
       setTestUsers(availableUsers);
       return;
@@ -27,7 +27,7 @@ export default function Login() {
         }
       })
       .catch(() => {});
-  }, [impersonationEnabled, availableUsers]);
+  }, [loginImpersonationEnabled, availableUsers]);
 
   const handleMicrosoftLogin = async () => {
     if (setError) setError(null);
@@ -99,7 +99,7 @@ export default function Login() {
         </div>
 
         {/* Selector de modo gestación/desarrollo para simular ingreso por usuario */}
-        {impersonationEnabled && (
+        {loginImpersonationEnabled && (
           <div style={{ marginTop: '6px', paddingTop: '14px', borderTop: '1px dashed var(--border)', display: 'flex', flexDirection: 'column', gap: '10px', width: '100%' }}>
             <span style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
               Modo Gestación: Simular Usuario

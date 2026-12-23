@@ -32,7 +32,18 @@ function getInitials(nombre, email) {
 }
 
   export default function AdminLayout({ user, activeTab, onSelectTab, onOpenSugerencia, children }) {
-    const { logout, impersonationEnabled, availableUsers, impersonateUser } = useAuth();
+    const {
+      realUser,
+      isImpersonating,
+      logout,
+      impersonationEnabled,
+      availableUsers,
+      impersonateUser,
+      stopImpersonating
+    } = useAuth();
+    const showStopImpersonating = Boolean(
+      isImpersonating && realUser && realUser.email && realUser.email !== user?.email
+    );
     const { theme, toggleTheme } = useTheme();
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
@@ -235,7 +246,7 @@ function getInitials(nombre, email) {
                       <div className="admin-dropdown-section">
                         <label className="admin-dropdown-label" htmlFor="admin-impersonate-select">
                           <UserCheck size={14} />
-                          <span>Simular Usuario (Gestación)</span>
+                          <span>Simular Usuario (Testing)</span>
                         </label>
                         <select
                           id="admin-impersonate-select"
@@ -256,6 +267,19 @@ function getInitials(nombre, email) {
                             </option>
                           ))}
                         </select>
+                        {showStopImpersonating && (
+                          <button
+                            type="button"
+                            className="admin-dropdown-item"
+                            style={{ marginTop: '6px', color: '#92400e', background: '#fef3c7', justifyContent: 'center', fontWeight: 700 }}
+                            onClick={() => {
+                              setUserMenuOpen(false);
+                              stopImpersonating();
+                            }}
+                          >
+                            Volver a mi usuario ({realUser.nombre})
+                          </button>
+                        )}
                       </div>
                     )}
 
@@ -303,6 +327,45 @@ function getInitials(nombre, email) {
               </div>
             </div>
           </header>
+
+          {showStopImpersonating && (
+            <div
+              role="status"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                padding: '8px 20px',
+                background: '#fef3c7',
+                color: '#92400e',
+                borderBottom: '1px solid #fcd34d',
+                fontSize: '0.84rem',
+                fontWeight: 600,
+                flexWrap: 'wrap'
+              }}
+            >
+              <span>
+                Simulando a <strong>{user?.nombre}</strong> ({user?.rol} · {user?.email})
+              </span>
+              <button
+                type="button"
+                onClick={() => stopImpersonating()}
+                style={{
+                  padding: '5px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid #d97706',
+                  background: '#ffffff',
+                  color: '#92400e',
+                  fontSize: '0.8rem',
+                  fontWeight: 700,
+                  cursor: 'pointer'
+                }}
+              >
+                Volver a SysAdmin
+              </button>
+            </div>
+          )}
 
           <main className="admin-main">{children}</main>
         </div>
