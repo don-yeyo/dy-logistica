@@ -19,6 +19,12 @@ import {
 import logo from '../../assets/logo-don-yeyo-png-sin-fondo.png';
 import pkg from '../../../package.json';
 
+const rawAdminScale = parseFloat(import.meta.env.VITE_ADMIN_UI_SCALE || '0.8');
+const ADMIN_UI_SCALE =
+  Number.isFinite(rawAdminScale) && rawAdminScale >= 0.65 && rawAdminScale <= 1.1
+    ? rawAdminScale
+    : 0.8;
+
 function getInitials(nombre, email) {
   const source = (nombre || '').trim();
   if (source) {
@@ -107,6 +113,16 @@ function getInitials(nombre, email) {
       title: 'Gestor Logístico',
       subtitle: 'Base operativa: Gestion_Logistica'
     };
+
+    useEffect(() => {
+      const root = document.documentElement;
+      root.classList.add('admin-desktop-view');
+      root.style.setProperty('--admin-ui-scale', String(ADMIN_UI_SCALE));
+      return () => {
+        root.classList.remove('admin-desktop-view');
+        root.style.removeProperty('--admin-ui-scale');
+      };
+    }, []);
 
     useEffect(() => {
       const handleClickOutside = (event) => {

@@ -4867,6 +4867,25 @@ body {
 /* ============================================================================
    GESTOR DE ESCRITORIO (SYSADMIN / LOGISTICA)
    ============================================================================ */
+/* Escala compacta parametrizable solo para el Gestor de Escritorio (sysadmin / logistica) */
+@media (min-width: 961px) {
+  html.admin-desktop-view {
+    zoom: var(--admin-ui-scale, 0.8);
+  }
+
+  html.admin-desktop-view .admin-shell {
+    min-height: calc(100vh / var(--admin-ui-scale, 0.8));
+  }
+
+  html.admin-desktop-view .admin-sidebar {
+    height: calc(100vh / var(--admin-ui-scale, 0.8));
+  }
+
+  html.admin-desktop-view .admin-main {
+    max-width: 1920px;
+  }
+}
+
 .admin-shell {
   display: flex;
   min-height: 100vh;

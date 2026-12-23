@@ -94,6 +94,7 @@ Script SQL de referencia: [`docs/v2_schema.sql`](docs/v2_schema.sql).
 | `VITE_ALLOW_SYSADMIN_IMPERSONATION` | `true` durante testing para permitir que usuarios `sysadmin` simulen otros usuarios y vuelvan a su cuenta; poner `false` al cerrar pruebas |
 | `VITE_GEO_TIMEOUT_MS` | `8000` — timeout en ms para captura GPS en `FirmasPage` |
 | `VITE_ADMIN_PAGE_SIZE`, `VITE_UNSAVED_REMINDER_SECONDS`, `VITE_API_TIMEOUT_MS` | Paginación, recordatorio y timeout HTTP |
+| `VITE_ADMIN_UI_SCALE` | `0.8` — escala visual (80%) del Gestor de Escritorio (`sysadmin` / `logistica`) en pantallas de escritorio (`>= 961px`) para ampliar el área de visión |
 | `VITE_IMAGE_COMPRESSION_QUALITY`, `VITE_IMAGE_MAX_WIDTH`, `VITE_IMAGE_MAX_HEIGHT` | Compresión de fotos en cliente |
 
 ---
