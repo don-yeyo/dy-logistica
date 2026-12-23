@@ -192,8 +192,8 @@ export default function AdminHojasRuta({ initialTransaccionId, onClearInitialTra
       </div>
 
       {(detail || detailLoading) && (
-        <div className="admin-modal-backdrop" onClick={() => setDetail(null)}>
-          <div className="admin-modal admin-modal-xl" onClick={(e) => e.stopPropagation()}>
+        <div className="admin-modal-backdrop">
+          <div className="admin-modal admin-modal-xl">
             <div className="admin-modal-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <Truck size={20} style={{ color: 'var(--dy-blue)' }} />
@@ -386,8 +386,8 @@ export default function AdminHojasRuta({ initialTransaccionId, onClearInitialTra
       )}
 
       {lightboxUrl && (
-        <div className="admin-modal-backdrop" onClick={() => setLightboxUrl(null)}>
-          <div className="admin-modal" style={{ maxWidth: 820, padding: 12 }} onClick={(e) => e.stopPropagation()}>
+        <div className="admin-modal-backdrop">
+          <div className="admin-modal" style={{ maxWidth: 820, padding: 12 }}>
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
               <button type="button" className="admin-icon-btn" onClick={() => setLightboxUrl(null)}>
                 <X size={20} />

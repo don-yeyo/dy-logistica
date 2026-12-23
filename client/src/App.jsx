@@ -476,15 +476,10 @@ export default function App() {
         <div
           ref={reminderOverlayRef}
           className="modal-overlay unsaved-reminder-overlay"
-          onClick={() => {
-            setReminderOpen(false);
-            setReminderResetTick((t) => t + 1);
-          }}
         >
           <div
             className="modal-card glass"
             style={{ maxWidth: '400px', width: '92%', padding: '20px', textAlign: 'left', alignItems: 'stretch' }}
-            onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
               <div style={{ width: 40, height: 40, borderRadius: '50%', background: 'rgba(245, 158, 11, 0.16)', color: '#d97706', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>

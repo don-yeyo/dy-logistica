@@ -4921,6 +4921,10 @@ body {
   html.admin-desktop-view .admin-main {
     max-width: 1920px;
   }
+
+  html.admin-desktop-view .admin-modal {
+    max-height: calc(90vh / var(--admin-ui-scale, 0.8));
+  }
 }
 
 .admin-shell {
@@ -5690,6 +5694,14 @@ body {
   max-width: 1080px;
 }
 
+.admin-modal-form {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .admin-modal-header {
   padding: 16px 22px;
   border-bottom: 1px solid var(--border);
@@ -5697,10 +5709,13 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  flex-shrink: 0;
 }
 
 .admin-modal-body {
   padding: 18px 22px;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
 }
 
@@ -5710,6 +5725,8 @@ body {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
+  flex-shrink: 0;
+  background: var(--surface);
 }
 
 .admin-icon-btn {

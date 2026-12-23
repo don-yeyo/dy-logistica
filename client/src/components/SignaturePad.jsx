@@ -266,13 +266,12 @@ export default function SignaturePad({
       )}
 
       {isOpen && typeof document !== 'undefined' && createPortal(
-        <div className="signature-fullscreen-overlay" onClick={() => setIsOpen(false)}>
+        <div className="signature-fullscreen-overlay">
           <div
             className="signature-fullscreen-sheet"
             role="dialog"
             aria-modal="true"
             aria-label="Firma digital del firmante"
-            onClick={(e) => e.stopPropagation()}
           >
             <div className="signature-fullscreen-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

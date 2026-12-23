@@ -177,7 +177,6 @@ export default function Dashboard({ onStartScan, onOpenHojasRuta }) {
             padding: '20px',
             zIndex: 1500
           }}
-          onClick={() => setModalInfo(null)}
         >
           <div
             className="glass page-transition"
@@ -196,7 +195,6 @@ export default function Dashboard({ onStartScan, onOpenHojasRuta }) {
               alignItems: 'center',
               gap: '14px'
             }}
-            onClick={(e) => e.stopPropagation()}
           >
             <div style={{ padding: '12px', borderRadius: '50%', background: 'var(--surface-active)' }}>
               {modalInfo.icon}

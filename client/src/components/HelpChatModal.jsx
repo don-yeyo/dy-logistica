@@ -220,7 +220,6 @@ Si necesitas asistencia de soporte técnico, comunícate con la central de Logí
         justifyContent: 'center',
         padding: 'env(safe-area-inset-top, 0px) 0 0 0'
       }}
-      onClick={onClose}
     >
       <div
         className="glass"
@@ -241,7 +240,6 @@ Si necesitas asistencia de soporte técnico, comunícate con la central de Logí
           overflow: 'hidden',
           paddingBottom: 'env(safe-area-inset-bottom, 0px)'
         }}
-        onClick={(e) => e.stopPropagation()}
       >
         {/* Cabecera del Chatbot */}
         <div style={{

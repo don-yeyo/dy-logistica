@@ -196,8 +196,8 @@ export default function AdminAuditoria() {
 
       {/* Modal JSON */}
       {selectedEvent && (
-        <div className="admin-modal-backdrop" onClick={() => setSelectedEvent(null)}>
-          <div className="admin-modal admin-modal-xl" onClick={(e) => e.stopPropagation()}>
+        <div className="admin-modal-backdrop">
+          <div className="admin-modal admin-modal-xl">
             <div className="admin-modal-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <ShieldAlert size={19} style={{ color: 'var(--dy-red)' }} />

@@ -109,11 +109,9 @@ return createPortal(
     role="dialog"
     aria-modal="true"
     aria-label="Sugerir una mejora del sistema"
-    onClick={handleClose}
   >
     <div
       className="modal-card glass sugerencia-modal-card"
-      onClick={(e) => e.stopPropagation()}
     >
       <div className="modal-header-row">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>

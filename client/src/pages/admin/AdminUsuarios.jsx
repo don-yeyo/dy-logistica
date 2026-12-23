@@ -344,8 +344,8 @@ export default function AdminUsuarios({ currentUser }) {
 
       {/* Modal Crear / Editar */}
       {modalOpen && (
-        <div className="admin-modal-backdrop" onClick={() => setModalOpen(false)}>
-          <div className="admin-modal admin-modal-lg" onClick={(e) => e.stopPropagation()}>
+        <div className="admin-modal-backdrop">
+          <div className="admin-modal admin-modal-lg">
             <div className="admin-modal-header">
               <h3 style={{ margin: 0 }}>
                 {editingUser ? `Editar usuario: ${editingUser.email}` : 'Alta de Usuario Microsoft 365'}
@@ -355,7 +355,7 @@ export default function AdminUsuarios({ currentUser }) {
               </button>
             </div>
 
-            <form onSubmit={handleSave}>
+            <form className="admin-modal-form" onSubmit={handleSave}>
               <div className="admin-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                 <div className="admin-form-grid">
                   <div className="admin-field">

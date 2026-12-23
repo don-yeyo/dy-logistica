@@ -60,10 +60,9 @@ export default function AlertModal({
   const IconComponent = config.icon;
 
   const modalContent = (
-    <div className="modal-overlay" onClick={onClose}>
+    <div className="modal-overlay">
       <div 
         className="modal-card glass" 
-        onClick={(e) => e.stopPropagation()}
         style={{
           width: '100%',
           maxWidth: '380px',

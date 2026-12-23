@@ -449,8 +449,8 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
 
       {/* Modal de Captura V2.0: 1) Firmante + Remito -> 2) Scanner -> 3) Cámara */}
       {captureEtapa && (
-        <div className="modal-overlay" onClick={closeCaptureModal}>
-          <div className="modal-card glass" style={{ maxWidth: 460, width: '95%', alignItems: 'stretch', textAlign: 'left' }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-overlay">
+          <div className="modal-card glass" style={{ maxWidth: 460, width: '95%', alignItems: 'stretch', textAlign: 'left' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
               <h3 style={{ margin: 0, fontSize: '1rem' }}>
                 {captureStep === 'signer'
@@ -579,8 +579,8 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
 
       {/* Lightbox */}
       {lightboxFirma && (
-        <div className="modal-overlay" onClick={() => setLightboxFirma(null)}>
-          <div className="modal-card glass" style={{ maxWidth: 680, width: '94%', padding: 14 }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-overlay">
+          <div className="modal-card glass" style={{ maxWidth: 680, width: '94%', padding: 14 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', marginBottom: 8 }}>
               <strong>{lightboxFirma.Nro_remito || 'Remito firmado'} · {getSignerLabel(lightboxFirma)}</strong>
               <button type="button" className="mode-toggle" onClick={() => setLightboxFirma(null)}>
@@ -598,8 +598,8 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
 
       {/* Editar firmante */}
       {editFirma && (
-        <div className="modal-overlay" onClick={() => setEditFirma(null)}>
-          <div className="modal-card glass" style={{ maxWidth: 400, width: '92%', alignItems: 'stretch', textAlign: 'left' }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-overlay">
+          <div className="modal-card glass" style={{ maxWidth: 400, width: '92%', alignItems: 'stretch', textAlign: 'left' }}>
             <h3 style={{ margin: '0 0 10px', fontSize: '1rem' }}>Cambiar firmante</h3>
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: 14 }}>
               <button
@@ -638,8 +638,8 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
 
       {/* Confirmar eliminación */}
       {confirmDelete && (
-        <div className="modal-overlay" onClick={() => setConfirmDelete(null)}>
-          <div className="modal-card glass" style={{ maxWidth: 380, width: '92%' }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-overlay">
+          <div className="modal-card glass" style={{ maxWidth: 380, width: '92%' }}>
             <h3 style={{ margin: '0 0 8px' }}>¿Eliminar imagen?</h3>
             <p style={{ margin: '0 0 14px', fontSize: '0.88rem', color: 'var(--text-muted)' }}>
               Se borrará el registro de firma {confirmDelete.Nro_remito || `#${confirmDelete.Id_remito_firmado}`}.

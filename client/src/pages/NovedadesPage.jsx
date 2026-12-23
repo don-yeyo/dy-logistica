@@ -607,8 +607,8 @@ export default function NovedadesPage({ hojaRuta, selectedLugar, onChangeLugar }
       )}
 
       {scanTargetClienteId && (
-        <div className="modal-overlay" onClick={() => setScanTargetClienteId(null)}>
-          <div className="modal-card glass" style={{ maxWidth: 440, width: '95%' }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-overlay">
+          <div className="modal-card glass" style={{ maxWidth: 440, width: '95%' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', marginBottom: 10 }}>
               <h3 style={{ margin: 0, fontSize: '1rem' }}>Escanear Producto (MTX)</h3>
               <button type="button" className="mode-toggle" onClick={() => setScanTargetClienteId(null)}>
@@ -626,8 +626,8 @@ export default function NovedadesPage({ hojaRuta, selectedLugar, onChangeLugar }
       )}
 
       {showAddClienteModal && (
-        <div className="modal-overlay" onClick={() => setShowAddClienteModal(false)}>
-          <div className="modal-card glass" style={{ maxWidth: 460, width: '94%', alignItems: 'stretch', textAlign: 'left' }} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-overlay">
+          <div className="modal-card glass" style={{ maxWidth: 460, width: '94%', alignItems: 'stretch', textAlign: 'left' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
               <h3 style={{ margin: 0, fontSize: '1rem' }}>Clientes activos (ORGANIZACION)</h3>
               <button type="button" className="mode-toggle" onClick={() => setShowAddClienteModal(false)}>

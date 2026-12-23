@@ -358,8 +358,8 @@ return (
 
     {/* Modal de Ingreso Manual */}
     {showManualModal && (
-      <div className="modal-overlay" onClick={() => setShowManualModal(false)}>
-        <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+      <div className="modal-overlay">
+        <div className="modal-card">
           <div className="modal-header-row">
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
               <div className="modal-header-icon">

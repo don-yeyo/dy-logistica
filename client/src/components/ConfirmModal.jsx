@@ -59,11 +59,9 @@ export default function ConfirmModal({
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      onClick={() => !loading && onCancel && onCancel()}
     >
       <div
         className="modal-card glass"
-        onClick={(e) => e.stopPropagation()}
         style={{
           width: '100%',
           maxWidth: '400px',
