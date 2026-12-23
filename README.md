@@ -78,6 +78,12 @@ Script SQL de referencia: [`docs/v2_schema.sql`](docs/v2_schema.sql).
 | `REMITO_V2_URL_MAX_LEN` | `500` — longitud máxima permitida para URLs de imágenes |
 | `POWERAUTOMATE_DELETE_URL` | *(Opcional)* flujo Power Automate para borrar archivos en SharePoint al eliminar firmas |
 | `CAJONES_TIPO_ENTREGA` / `CAJONES_TIPO_DEVOLUCION` | `1` / `2` |
+| `NODE_ENV=production`, `CORS_ALLOWED_ORIGINS` | Orígenes CORS permitidos separados por coma (sin `*`) |
+| `ALLOWED_EMAIL_DOMAIN` | `donyeyo.com.ar` — dominio corporativo permitido para tokens Entra ID |
+| `ALLOW_DEV_MOCK_AUTH` | `false` en producción (`true` solo en desarrollo local) |
+| `ALLOW_SYSADMIN_IMPERSONATION` | `true` durante testing para permitir simulación server-side solo a `sysadmin` verificado por Entra ID |
+| `DB_SSL_PROFILE` | `Amazon RDS` — perfil TLS oficial para AWS RDS MySQL (sin `rejectUnauthorized: false`) |
+| `SMTP_TLS_REJECT_UNAUTHORIZED` | `1` — verificación TLS estricta en SMTP (siempre estricta en producción) |
 | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_SSL`, `DB_CONNECTION_LIMIT` | Conexión a AWS RDS `Gestion_Logistica` |
 | `ALLOW_UNASSIGNED_HR_FALLBACK` | `false` en producción |
 | `API_SECRET_KEY` | Secreto HMAC para firmar enlaces temporales `/api/remitos/firmas/:firmaId/imagen` |
@@ -96,6 +102,7 @@ Script SQL de referencia: [`docs/v2_schema.sql`](docs/v2_schema.sql).
 | `VITE_GEO_TIMEOUT_MS` | `8000` — timeout en ms para captura GPS en `FirmasPage` |
 | `VITE_ADMIN_PAGE_SIZE`, `VITE_UNSAVED_REMINDER_SECONDS`, `VITE_API_TIMEOUT_MS` | Paginación, recordatorio y timeout HTTP |
 | `VITE_ADMIN_UI_SCALE` | `0.8` — escala visual (80%) del Gestor de Escritorio (`sysadmin` / `logistica`) en pantallas de escritorio (`>= 961px`) para ampliar el área de visión |
+| `VITE_APP_TITLE`, `VITE_ENABLE_VERSION_CHECK`, `VITE_VERSION_CHECK_INTERVAL` | Título visible y chequeo periódico de actualizaciones PWA (`injectManifest` + `UpdatePrompt`) |
 | `VITE_IMAGE_COMPRESSION_QUALITY`, `VITE_IMAGE_MAX_WIDTH`, `VITE_IMAGE_MAX_HEIGHT` | Compresión de fotos en cliente |
 
 ---
@@ -131,8 +138,12 @@ Script SQL de referencia: [`docs/v2_schema.sql`](docs/v2_schema.sql).
 ```bash
 npm run install-all
 npm run dev              # Frontend http://localhost:3000 + Backend http://localhost:5000
-npm run test:ci          # Jest server (>=85%) + Jest client (>=85%) + Playwright E2E
+npm run check:secrets    # Verifica archivos prohibidos y credenciales en Git
+npm run lint             # ESLint 9 en client/src (prohíbe alert/confirm/prompt)
+npm run test:ci          # check:secrets + lint + Jest (>=85%) + Playwright (desktop + Pixel 5) + build
 npm run build --prefix client
 ```
+
+> **Estándares `@don-yeyo/security-kit#v1.1.0`:** autenticación Entra ID JWKS RS256 (`createEntraAuthMiddleware` + `attachBearerInterceptor`), `LoginScreen` corporativo, CORS estricto (`createStrictCorsOptions`), TLS estricto (`getTlsConfig` / perfil `'Amazon RDS'`), redacción de logs (`redactSensitiveData`), validación `zod`, modales propios (`ConfirmModal`/`AlertModal`) con `useBodyScrollLock`, PWA `injectManifest` (`src/sw.js` + `UpdatePrompt`), y versión `__APP_VERSION__` inyectada desde `package.json`.
 
 El hook [`.githooks/pre-push`](.githooks/pre-push) ejecuta `npm run test:ci` antes de cada `git push`.

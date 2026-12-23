@@ -1,13 +1,13 @@
-name: CI - Tests Unitarios y E2E
+name: CI - Calidad, Seguridad y E2E
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [main, master]
   pull_request:
-    branches: [ main, master ]
+    branches: [main, master]
 
 jobs:
-  test-and-build:
+  verify:
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -23,11 +23,30 @@ jobs:
       - name: Instalar dependencias (root, server y client)
         run: npm run install-all
 
+      - name: Verificar secretos y archivos prohibidos
+        run: npm run check:secrets
+
+      - name: Ejecutar linter del cliente
+        run: npm run lint
+
+      - name: Ejecutar tests unitarios (Jest >85%)
+        run: npm run test:unit
+
       - name: Instalar Chromium para Playwright
         run: npx --prefix client playwright install --with-deps chromium
 
-      - name: Ejecutar tests unitarios (Jest >85%) y funcionales (Playwright)
-        run: npm run test:ci
+      - name: Ejecutar tests E2E con Playwright
+        run: npm run test:e2e
+        env:
+          CI: true
+
+      - name: Subir reporte de Playwright
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright-report
+          path: client/playwright-report/
+          retention-days: 30
 
       - name: Verificar build de producción del cliente
-        run: npm run build --prefix client
+        run: npm run build
