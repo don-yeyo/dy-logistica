@@ -266,7 +266,14 @@ export default function App() {
     );
   }
 
-  if (!user) return <Login />;
+  if (!user) {
+    return (
+      <>
+        <Login />
+        <UpdatePrompt />
+      </>
+    );
+  }
 
   if (user.rol !== 'chofer') {
     const adminModuleLabels = {

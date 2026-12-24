@@ -68,6 +68,27 @@ export function AuthProvider({ children }) {
     Boolean((ENV_IMPERSONATION_ENABLED || SYSADMIN_IMPERSONATION_ENABLED) && localStorage.getItem('dy_impersonated_email'))
   );
   const syncingRef = useRef(false);
+  const latestIdTokenRef = useRef(null);
+
+  const registerMsalTokenGetter = useCallback((instance, account, initialIdToken = null) => {
+    if (initialIdToken) {
+      latestIdTokenRef.current = initialIdToken;
+    }
+    const baseGetter = createMsalTokenGetter({
+      instance,
+      accounts: account ? [account] : [],
+      loginRequest,
+      allowDevBypass: false
+    });
+    configureAuthTokenGetter(async () => {
+      const freshToken = await baseGetter();
+      if (freshToken) {
+        latestIdTokenRef.current = freshToken;
+        return freshToken;
+      }
+      return latestIdTokenRef.current || null;
+    });
+  }, []);
 
   const isRealSysadmin =
     realUser?.rol === 'sysadmin' || (!isImpersonating && user?.rol === 'sysadmin');
@@ -180,6 +201,9 @@ export function AuthProvider({ children }) {
         }
         return offlineUser;
       } else {
+        if (err.response?.status === 401) {
+          latestIdTokenRef.current = null;
+        }
         localStorage.removeItem('dy_user_email');
         localStorage.removeItem('dy_user_rol');
         setUser(null);
@@ -261,24 +285,22 @@ export function AuthProvider({ children }) {
 
           if (account) {
             instance.setActiveAccount(account);
-            configureAuthTokenGetter(
-              createMsalTokenGetter({
-                instance,
-                accounts: [account],
-                loginRequest,
-                allowDevBypass: false
-              })
-            );
+            registerMsalTokenGetter(instance, account, redirectResult?.idToken || null);
             if (!navigator.onLine && storedEmail) {
               if (active) await loadUser(storedEmail);
               return;
             }
             try {
               // Verificar silenciosamente que el token Microsoft siga vigente (sin pedir login de nuevo)
-              await instance.acquireTokenSilent({
+              const silentResult = await instance.acquireTokenSilent({
                 ...loginRequest,
                 account
               });
+              registerMsalTokenGetter(
+                instance,
+                silentResult?.account || account,
+                silentResult?.idToken || redirectResult?.idToken || null
+              );
               const msalEmail = account.username || account.idTokenClaims?.email || storedEmail;
               if (msalEmail && active) {
                 const realLoaded = await loadUser(msalEmail, { asRealUser: true });
@@ -339,7 +361,7 @@ export function AuthProvider({ children }) {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [loadUser, refreshPendingCount, triggerSyncOffline]);
+  }, [loadUser, refreshPendingCount, triggerSyncOffline, registerMsalTokenGetter]);
 
   // Login con Microsoft Entra ID (Popup SSO)
   const loginWithMicrosoft = async () => {
@@ -355,14 +377,7 @@ export function AuthProvider({ children }) {
       const loginResponse = await instance.loginPopup(loginRequest);
       if (loginResponse.account) {
         instance.setActiveAccount(loginResponse.account);
-        configureAuthTokenGetter(
-          createMsalTokenGetter({
-            instance,
-            accounts: [loginResponse.account],
-            loginRequest,
-            allowDevBypass: false
-          })
-        );
+        registerMsalTokenGetter(instance, loginResponse.account, loginResponse.idToken || null);
       }
       const email = loginResponse.account?.username || loginResponse.account?.idTokenClaims?.email;
 
@@ -433,6 +448,7 @@ export function AuthProvider({ children }) {
     setRealUser(null);
     setUser(null);
     setError(null);
+    latestIdTokenRef.current = null;
     configureAuthTokenGetter(null);
     if (LOCAL_BYPASS_EMAIL) {
       return;
