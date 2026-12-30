@@ -12,10 +12,17 @@ self.addEventListener('message', (event) => {
 
 precacheAndRoute(self.__WB_MANIFEST);
 
+// Fallback explícito para evitar `TypeError: Failed to convert value to 'Response'`
+// cuando no hay conectividad ni entrada en caché (permite que Axios maneje el error de red).
+const networkErrorFallbackPlugin = {
+  handlerDidError: async () => Response.error()
+};
+
 registerRoute(
-  ({ url }) =>
-    url.pathname.startsWith('/api/remitos/evidencias/') ||
-    (url.pathname.startsWith('/api/remitos/firmas/') && url.pathname.endsWith('/imagen')),
+  ({ url, request }) =>
+    request.method === 'GET' &&
+    (url.pathname.startsWith('/api/remitos/evidencias/') ||
+      (url.pathname.startsWith('/api/remitos/firmas/') && url.pathname.endsWith('/imagen'))),
   new StaleWhileRevalidate({
     cacheName: 'evidencias-media-cache',
     plugins: [
@@ -25,21 +32,30 @@ registerRoute(
       }),
       new CacheableResponsePlugin({
         statuses: [0, 200]
-      })
+      }),
+      networkErrorFallbackPlugin
     ]
   })
 );
 
 registerRoute(
-  ({ url }) => url.pathname.startsWith('/api/') && !url.pathname.includes('/system/version'),
+  ({ url, request }) =>
+    request.method === 'GET' &&
+    url.pathname.startsWith('/api/') &&
+    !url.pathname.startsWith('/api/auth/') &&
+    !url.pathname.includes('/system/version'),
   new NetworkFirst({
     cacheName: 'api-cache',
     networkTimeoutSeconds: 4,
     plugins: [
+      new CacheableResponsePlugin({
+        statuses: [200]
+      }),
       new ExpirationPlugin({
         maxEntries: 100,
         maxAgeSeconds: 60 * 60 * 24
-      })
+      }),
+      networkErrorFallbackPlugin
     ]
   })
 );
