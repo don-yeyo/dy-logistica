@@ -1,23 +1,56 @@
-- agregar test funcionales con playright y test unitarios con jest
-- productos posibles de seleccionar de una devolucion deben ser los de entregas anteriores para el cliente o intermediario seleccionado
+# Pendientes
 
-# fuera de scope. Etapa 2
-- agregar mapa de recorrido
-- envio de emails: definir cuales, cuando y como
+## Pantalla Inicio
+- [x] Que el chofer visualice sólo sus hojas de ruta pendientes
 
-----------------------
+## Pantalla Novedades
+- [x] La lista desplegable de motivos, solo debe mostrar aquellos motivos que sean de tipo "ENTREGA" o "DEVOLUCION", mostrar los items ordenados por tipo y luego alfabeticamente, mostrar el texto del motivo junto a un badge que indique de que tipo es (color verde para entrega, color naranja para devolucion). Ya no hacen falta los buttons para que el usuario indique si es una entrega o devolución dado que queda definido al seleccionar el motivo
+- [x] Los productos de la lista para registrar una novedad, deben ser en principio, los extraidos del endpoint https://api.finneg.com/api/reports/DYPortalProductosAPI_V26_1 el cual permite obtener dicha lista filtrada por cliente. Puedes usar como referencia la implementación de este endpoint en el proyecto C:\Users\gabrielt\Documents\Proyectos\PortalPedidos\dy_portal_pedidos
+- [x] Hasta tanto el usuario no selecciona un motivo, mantener deshabilitados, el selector de producto, la cantidad, el boton de abrir la cámara para escanear producto 
+- [x] Cambiar el orden de los componentes para informar una novedad de la siguiente manera: lo primero a solicitarle al usuario es el motivo. 
+- [x] Habiendo quedado definido el motivo, 
+    a) si es de tipo ENTREGA: filtrar los productos de base con solo aquellos productos cuyos códigos se encuentran entre los remitos que se transportan en la Hoja de Ruta actual, para ese lugar de entrega y para ese cliente. Si el usuario utiliza el escaneo por código de barras, tras escanear, validar que pertenezca a alguno de los productos validos (que exista como item de alguno de los remitos que se estan entregando). Además permitir que la cantidad sea negativa (para indicar que se están entregando menos de lo remitido, pero nunca puede valer cero)
+    b) si es de tipo DEVOLUCION: no cambia el filtro de base, es decir, puede seleccionar cualquier producto que se comercializa con ese cliente y lo mismo al momento de escanear codigo de barras. Para este caso, la cantidad a indicar siempre debe ser positiva a partir del 1
+- [x] En el modal que abre el escaner de barras cambiar "Escanear Producto (MTX)" por "Escanear Producto", cambiar "remito" por "producto", cambiar "Ingresar MTX manualmente" por "Ingresar manualmente".
+- [x] Cuando se trata de tipo de novedad "DEVOLUCION", debe aparacer un campo requerido más denominado "Fecha de vencimiento", que al hacerle click debe desplegar un calendar para seleccionar la fecha
+- [x] al agregar cliente de otros viajes que solo muestre una lista de los clientes habituales para ese lugar de entrega, es decir, no quiero que el chofer tenga acceso a la lista completa de clientes de la empresa, quiero acotar ese listado para que se le muestre lo que que involucra a él en ese destino
 
-al agregar cliente en las devoluciones que solo muestre una lista de los clientes habituales para ese lugar de entrega, es decir, no quiero que el chofer tenga acceso a la lista completa de clientes de la empresa, quiero acotar ese listado para que se le muestre lo que involugra a él, en esa hoja de ruta y en ese destino
+## Guardado, edición y cierre de informes
+- [x] El ícono de guardar deberá permanecer visible durante todo el proceso, luego de la selección del lugar
+- [x] Si el usuario presiona guardar sin haber completado todos los pasos, el sistema deberá mostrar un mensaje indicando que existen pasos pendientes. Puede darse la situación donde no haya novedades, pero se espera que al menos haya pasado por esa sección, en cambio retornables y firmas se espera que siempre haya algún registro.
+- [x] Cuando presiona en la acción de guardar, preguntar mediante un modal si desea "Cerrar el informe y enviar" ó "Continuar informando" los botones deben estar separados para evitar accidentes de querer presionar uno y presionar el otro.
+- [x] Por su parte, el popup que recuerda que hay cambios sin confirmar, deberia cambiar un poco. El titular debería decir "Informe pendiente de cierre", en el texto indicar cuales pasos faltan y los botones deberían ser "Cerrar el informe y enviar" ó "Continuar informando", pero como un lugar puede implicar el informe para mas de un cliente, tambien detectar por cuales clientes del lugar aun no se ha registrado nada.
+- [x] Al cerrar el informe, el cliente deberá pasar a un estado inactivo, identificado visualmente en color gris. Si el usuario selecciona un cliente inactivo, el sistema deberá consultar si desea reabrirlo. Esta función es útil para permitir al chofer corregir errores hasta tanto la hoja de ruta no haya sido cerrada (un hoja de ruta es cerrada cuando el chofer vuelve a planta y realiza la descarga en el sector de cajones, donde usuarios con rol cajones registran lo que el chofer retorna y cierran informe)
+- [x] Notificaciones por correo: tras "Cerrar el informe y enviar", lo cual implica haber generado los informes por cada cliente del lugar de entrega, proceder con el envío de un correo al responsable del lugar de entrega, es decir, el intermediario (distribuidor u operador logístico) o cliente final en caso de no participar un intermediario. Enviar copia oculta a los emails definidos en la configuracion desde el gestor desktop. En caso de que el chofer decida reabrir un cliente cerrado, tras el guardado nuevamente, volver a enviar el email indicando qué se ha corregido. 
 
-devolución libre, algunos clientes deben soportar en lugar de cargar prod, adjuntar foto del remito
+## Nuevo rol y gestor desktop
+- [x] Agregar el rol "cajones" en el gestor (no en la app de choferes) desde donde se pueda registrar, para un viaje pendiente de cierre, todo lo que el chofer está retornando. En base al informe cerrado permitir corroborar cantidades ya sea de productos devueltos como pallets y cajones.
 
+## Pantalla Retornables
+- [x] Cambiar colores y signo de negativo o positivo de acuerdo al siguiente ejemplo:
+    Restar así [devueltos] - [entregados]
+    Diferencia positiva (+2): Verde.
+    Diferencia negativa (-2): Rojo.
+- [x] En mobile acortar los textos para que queden en una sola linea sin saltos. "Cajones entregados" por "Cajones entr." y "Cajones devueltos" por "Cajones dev." y por su parte cambiar "Pallets entregados" por "Pallets entr." y "Pallets devueltos" por "Pallets dev."
 
-------------------------
+## Pantalla Firmas
+- [x] mejorar sustancialmente el modal para regitrar cual remito se está escaneando y la toma de la fotografía correspondiente. Siempre haz incapie en que el chofer lo estará usando desde un dispotitivo mobile y que cuentos menos clicks haga mejor. Haz lo siguiente:
+    a) Cambia el titulo del modal por "Remitos de [cliente]" y quita el mensaje grisado (solo ensucian y quitan espacio a la pantalla
+    b) Lo primero a abrirse debe ser el otro modal de "Escanear código de barras del remito" 
+    c) Al terminar de escanear o cerrarlo, quedar en el modal que muestre el código escaneado (en modo solo lectura bien visible), mas el boton de ancho a ancho de "Volver a Escanear"
+    d) Si el escaneo fue exitoso, habilitar el botón "Tomar Fotografía del Remito" y los componentes para registrar quien firmó
+    e) Para indicar quien firmó, en lugar de ser botones tipo labels que sean solo dos switchs inicialmente apagados "Firmado por Cliente" y "Firmado por Distribuidor u Operador" (se sobre entiente que si ambos estan apagados, no hay firma presente y si ambos estan encendidos es porque firmaron ambos, revisa como persistir esto ahora con estos componentes)
+    f) al hacer click en el boton "Tomar Fotografía del Remito" abrir la cámara directamente evitando el modal que muestra el texto de que se intentara registrar la ubicacion (eso no es incunvencia del usuario  y evita un click) deberia comenzar la subida a sharepoint sin mas 
+    g) Fotografía pendiente: Al intentar cerrar la etapa de firma sin haber adjuntado la fotografía requerida, el sistema deberá mostrar el mensaje: “Falta fotografía de Remito X”.
 
-consultas:
+## UX
+- [x] Mientras que un modal esté abierto en pantalla, nunca mostrar el aviso de registros pendientes
 
-1) la operatoria de registro de remitos, conviene seguir mostrando la lista de remitos pendientes de ese lugar y que por cada uno, como está ahora, especifique cual ejemplar es y por quien esta firmado o solo escanear lo que le estan entregando (mas simple) y especificar ejemplar y por quien esta firmado pero solo de ese?
+# Standby (no avanzar con esto todavía)
 
-2) cómo es la operatoria de devoluciones libres, se puedrá especificar los pasos que realizan actualmente en algun documento, cuando llega el chofer, que se hace? se genera una NC por las cantidades marcadas a mano alzada en el remito? puede tratarse de remitos de viajes anteriores? se confia en eso? en la NC a realizar va el detalle de productos?
+## Deuda técnica
+- [] agregar test funcionales con playright y test unitarios con jest
 
-3) La firma del remito en pantalla, es obligatoria?
+## Gestión de clientes y operadores (falta especificar)
+- [] Contemplar los casos en los que un cliente realiza entregas correspondientes a otros clientes.
+- [] Clientes que entregan otros clientes, tener una cuenta como operador y otro como cliente, en el sistema impacta lo que detalla como cliente.

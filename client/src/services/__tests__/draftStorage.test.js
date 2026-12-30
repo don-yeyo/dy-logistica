@@ -5,6 +5,8 @@ import {
   clearSectionDirty,
   getDirtySummary,
   getLugaresDirtyMap,
+  markSectionVisited,
+  getVisitedSections,
   clearAllDrafts
 } from '../draftStorage';
 
@@ -47,6 +49,15 @@ describe('draftStorage V2.0', () => {
     expect(getLugaresDirtyMap('', 55)).toEqual({});
     clearAllDrafts();
     expect(getHojaRutaDraft('a@dy.com', 55, 'Lugar A')).toEqual({});
+
+    markSectionVisited('', 55, 'novedades', 'Lugar A');
+    markSectionVisited('a@dy.com', 55, 'novedades', 'Lugar A');
+    markSectionVisited('a@dy.com', 55, 'retornables', 'Lugar A');
+    expect(getVisitedSections('a@dy.com', 55, 'Lugar A')).toEqual({
+      novedades: true,
+      retornables: true
+    });
+    expect(getVisitedSections('a@dy.com', 99, 'Otro')).toEqual({});
   });
 
   test('tolera JSON corrupto en localStorage', () => {

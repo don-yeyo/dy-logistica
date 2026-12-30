@@ -9,6 +9,7 @@ const app = require('../app');
 
 const SYSADMIN = { id: 1, email: 'gabrielt@donyeyo.com.ar', nombre: 'Gabriel T.', rol: 'sysadmin', activo: 1 };
 const LOGISTICA = { id: 2, email: 'logistica@donyeyo.com.ar', nombre: 'Equipo Logistica', rol: 'logistica', activo: 1 };
+const CAJONES = { id: 3, email: 'cajones@donyeyo.com.ar', nombre: 'Sector Cajones', rol: 'cajones', activo: 1 };
 
 describe('AdminController V2.0', () => {
   test('GET /api/admin/dashboard retorna KPIs V2.0, auditoría para sysadmin y maneja 500', async () => {
@@ -24,8 +25,8 @@ describe('AdminController V2.0', () => {
 
     const res = await request(app).get('/api/admin/dashboard').set('x-user-email', SYSADMIN.email);
     expect(res.status).toBe(200);
-    expect(res.body.kpis.cajones_diferencia).toBe(2);
-    expect(res.body.kpis.pallets_diferencia).toBe(2);
+    expect(res.body.kpis.cajones_diferencia).toBe(-2);
+    expect(res.body.kpis.pallets_diferencia).toBe(-2);
     expect(res.body.kpis.total_firmas).toBe(9);
     expect(res.body.ultimos_eventos_auditoria).toHaveLength(1);
 
@@ -79,8 +80,8 @@ describe('AdminController V2.0', () => {
       .mockResolvedValueOnce([[{ Id_remito_firmado: 7, Firmado_cliente: 1, Firmado_distribuidor: 0 }]]);
     const detRes = await request(app).get('/api/admin/hojas-ruta/2140486').set('x-user-email', LOGISTICA.email);
     expect(detRes.status).toBe(200);
-    expect(detRes.body.retornables[0].diferencia_cajones).toBe(2);
-    expect(detRes.body.retornables[0].diferencia_pallets).toBe(1);
+    expect(detRes.body.retornables[0].diferencia_cajones).toBe(-2);
+    expect(detRes.body.retornables[0].diferencia_pallets).toBe(-1);
     expect(detRes.body.firmas[0].imagen_preview_url).toContain('/api/remitos/firmas/7/imagen');
 
     pool.query.mockResolvedValueOnce([[LOGISTICA]]).mockRejectedValueOnce(new Error('det err'));
@@ -163,7 +164,7 @@ describe('AdminController V2.0', () => {
       .mockResolvedValueOnce([[{ Transaccionid: 2140486, cajones_entregados: 8, cajones_devueltos: 5, pallets_entregados: 3, pallets_devueltos: 1 }]]);
     const retRes = await request(app).get('/api/admin/retornables?q=CLI&solo_con_diferencia=true').set('x-user-email', LOGISTICA.email);
     expect(retRes.status).toBe(200);
-    expect(retRes.body.retornables[0].diferencia_cajones).toBe(3);
+    expect(retRes.body.retornables[0].diferencia_cajones).toBe(-3);
 
     pool.query.mockResolvedValueOnce([[LOGISTICA]]).mockRejectedValueOnce(new Error('ret err'));
     expect((await request(app).get('/api/admin/retornables').set('x-user-email', LOGISTICA.email)).status).toBe(500);
@@ -275,5 +276,149 @@ describe('AdminController V2.0', () => {
     expect((await request(app).get('/api/admin/auditoria').set('x-user-email', SYSADMIN.email)).status).toBe(200);
     pool.query.mockResolvedValueOnce([[SYSADMIN]]).mockResolvedValueOnce([[]]);
     expect((await request(app).get('/api/admin/organizaciones').set('x-user-email', SYSADMIN.email)).status).toBe(200);
+  });
+
+  test('Rol cajones, recepción en planta y configuración de correos', async () => {
+    // RBAC: cajones puede acceder a /recepcion-planta pero NO a /dashboard
+    pool.query.mockResolvedValueOnce([[CAJONES]]);
+    expect((await request(app).get('/api/admin/dashboard').set('x-user-email', CAJONES.email)).status).toBe(403);
+
+    pool.query
+      .mockResolvedValueOnce([[CAJONES]])
+      .mockResolvedValueOnce([[{ total: 1 }]])
+      .mockResolvedValueOnce([[{ Transaccionid: 2140486, Hoja_de_ruta: '25952', estado_cierre: 'PENDIENTE', clientes_cerrados: 1, clientes_totales: 1 }]]);
+    expect((await request(app).get('/api/admin/recepcion-planta?q=25952&estado=PENDIENTE').set('x-user-email', CAJONES.email)).status).toBe(200);
+
+    pool.query
+      .mockResolvedValueOnce([[CAJONES]])
+      .mockResolvedValueOnce([[{ total: 0 }]])
+      .mockResolvedValueOnce([[]]);
+    expect((await request(app).get('/api/admin/recepcion-planta?estado=CERRADA').set('x-user-email', CAJONES.email)).status).toBe(200);
+
+    pool.query.mockResolvedValueOnce([[CAJONES]]).mockRejectedValueOnce(new Error('rp list err'));
+    expect((await request(app).get('/api/admin/recepcion-planta').set('x-user-email', CAJONES.email)).status).toBe(500);
+
+    // Detalle recepción en planta (400, 404, 200, 500)
+    pool.query.mockResolvedValueOnce([[CAJONES]]);
+    expect((await request(app).get('/api/admin/recepcion-planta/0').set('x-user-email', CAJONES.email)).status).toBe(400);
+
+    pool.query.mockResolvedValueOnce([[CAJONES]]).mockResolvedValueOnce([[]]);
+    expect((await request(app).get('/api/admin/recepcion-planta/999').set('x-user-email', CAJONES.email)).status).toBe(404);
+
+    pool.query
+      .mockResolvedValueOnce([[CAJONES]])
+      .mockResolvedValueOnce([[{ Transaccionid: 2140486, Hoja_de_ruta: '25952', estado_cierre: 'PENDIENTE' }]])
+      .mockResolvedValueOnce([[{ NovedadId: 1, Productoid: 10, cantidad_informada: 2, cantidad_recibida: 2 }]])
+      .mockResolvedValueOnce([[{ id_remito_cajones_item: 5, Productoid: 2026, cantidad_informada: 4, cantidad_recibida: 4 }]]);
+    const rpDet = await request(app).get('/api/admin/recepcion-planta/2140486').set('x-user-email', CAJONES.email);
+    expect(rpDet.status).toBe(200);
+    expect(rpDet.body.devoluciones).toHaveLength(1);
+    expect(rpDet.body.retornables).toHaveLength(1);
+
+    pool.query.mockResolvedValueOnce([[CAJONES]]).mockRejectedValueOnce(new Error('rp det err'));
+    expect((await request(app).get('/api/admin/recepcion-planta/2140486').set('x-user-email', CAJONES.email)).status).toBe(500);
+
+    // POST guardar control parcial + cerrar hoja de ruta + rollback + 400
+    pool.query.mockResolvedValueOnce([[CAJONES]]);
+    expect((await request(app).post('/api/admin/recepcion-planta/0').set('x-user-email', CAJONES.email).send({})).status).toBe(400);
+
+    const connOk = {
+      beginTransaction: jest.fn(),
+      commit: jest.fn(),
+      rollback: jest.fn(),
+      query: jest.fn().mockResolvedValue([{ affectedRows: 1 }])
+    };
+    pool.query.mockResolvedValueOnce([[CAJONES]]);
+    withAuditConnection.mockImplementationOnce(async (_u, fn) => fn(connOk));
+    const savePartial = await request(app)
+      .post('/api/admin/recepcion-planta/2140486')
+      .set('x-user-email', CAJONES.email)
+      .send({
+        observaciones: 'Faltan 2 cajones',
+        cerrar_hoja_ruta: false,
+        retornables: [{ id_remito_cajones_item: 5, cantidad_recibida: 3 }],
+        devoluciones: [
+          { NovedadId: 1, Productoid: 10, Id_cliente: 50, cantidad_informada: 2, cantidad_recibida: 2, fecha_vencimiento_informada: '2027-01-10', fecha_vencimiento_recibida: '2027-01-10' },
+          { Productoid: 0 }
+        ]
+      });
+    expect(savePartial.status).toBe(200);
+    expect(connOk.commit).toHaveBeenCalled();
+
+    pool.query.mockResolvedValueOnce([[CAJONES]]);
+    withAuditConnection.mockImplementationOnce(async (_u, fn) => fn(connOk));
+    const saveClose = await request(app)
+      .post('/api/admin/recepcion-planta/2140486')
+      .set('x-user-email', CAJONES.email)
+      .send({ cerrar_hoja_ruta: true, observaciones: 'Cerrada OK' });
+    expect(saveClose.status).toBe(200);
+    expect(saveClose.body.message).toContain('cerrada');
+
+    const connFail = {
+      beginTransaction: jest.fn(),
+      commit: jest.fn(),
+      rollback: jest.fn(),
+      query: jest.fn().mockRejectedValueOnce(new Error('tx fail'))
+    };
+    pool.query.mockResolvedValueOnce([[CAJONES]]);
+    withAuditConnection.mockImplementationOnce(async (_u, fn) => fn(connFail));
+    expect((await request(app).post('/api/admin/recepcion-planta/2140486').set('x-user-email', CAJONES.email).send({ retornables: [{ id_remito_cajones_item: 5, cantidad_recibida: 1 }] })).status).toBe(500);
+    expect(connFail.rollback).toHaveBeenCalled();
+
+    // Configuración BCC + email de organización
+    pool.query.mockResolvedValueOnce([[LOGISTICA]]).mockResolvedValueOnce([[{ clave: 'INFORME_EMAIL_BCC', valor: 'a@donyeyo.com.ar' }]]);
+    expect((await request(app).get('/api/admin/configuracion').set('x-user-email', LOGISTICA.email)).status).toBe(200);
+
+    pool.query.mockResolvedValueOnce([[LOGISTICA]]).mockRejectedValueOnce(new Error('cfg err'));
+    expect((await request(app).get('/api/admin/configuracion').set('x-user-email', LOGISTICA.email)).status).toBe(500);
+
+    pool.query.mockResolvedValueOnce([[LOGISTICA]]);
+    expect((await request(app).put('/api/admin/configuracion/x').set('x-user-email', LOGISTICA.email).send({ valor: 'a' })).status).toBe(400);
+
+    pool.query.mockResolvedValueOnce([[LOGISTICA]]);
+    withAuditConnection.mockImplementationOnce(async (_u, fn) => fn({ query: jest.fn().mockResolvedValue([{ affectedRows: 1 }]) }));
+    expect((await request(app).put('/api/admin/configuracion/INFORME_EMAIL_BCC').set('x-user-email', LOGISTICA.email).send({ valor: 'logistica@donyeyo.com.ar' })).status).toBe(200);
+
+    pool.query.mockResolvedValueOnce([[LOGISTICA]]);
+    withAuditConnection.mockRejectedValueOnce(new Error('upd cfg err'));
+    expect((await request(app).put('/api/admin/configuracion/INFORME_EMAIL_BCC').set('x-user-email', LOGISTICA.email).send({ valor: 'a' })).status).toBe(500);
+
+    pool.query.mockResolvedValueOnce([[LOGISTICA]]);
+    expect((await request(app).put('/api/admin/organizaciones/0/email').set('x-user-email', LOGISTICA.email).send({ email: 'a@b.com' })).status).toBe(400);
+
+    pool.query.mockResolvedValueOnce([[LOGISTICA]]);
+    expect((await request(app).put('/api/admin/organizaciones/10/email').set('x-user-email', LOGISTICA.email).send({ email: 'bad-mail' })).status).toBe(400);
+
+    pool.query.mockResolvedValueOnce([[LOGISTICA]]);
+    withAuditConnection.mockImplementationOnce(async (_u, fn) => fn({ query: jest.fn().mockResolvedValue([{ affectedRows: 1 }]) }));
+    expect((await request(app).put('/api/admin/organizaciones/10/email').set('x-user-email', LOGISTICA.email).send({ email: 'cliente@ok.com' })).status).toBe(200);
+
+    pool.query.mockResolvedValueOnce([[LOGISTICA]]);
+    withAuditConnection.mockImplementationOnce(async (_u, fn) => fn({ query: jest.fn().mockResolvedValue([{ affectedRows: 1 }]) }));
+    expect((await request(app).put('/api/admin/organizaciones/10/email').set('x-user-email', LOGISTICA.email).send({ email: '' })).status).toBe(200);
+
+    pool.query.mockResolvedValueOnce([[LOGISTICA]]);
+    withAuditConnection.mockRejectedValueOnce(new Error('org mail err'));
+    expect((await request(app).put('/api/admin/organizaciones/10/email').set('x-user-email', LOGISTICA.email).send({ email: 'a@b.com' })).status).toBe(500);
+
+    // Cobertura extra de branches en recepcion planta (estado=TODAS, campos vacíos/null)
+    pool.query
+      .mockResolvedValueOnce([[CAJONES]])
+      .mockResolvedValueOnce([[{ total: 0 }]])
+      .mockResolvedValueOnce([[]]);
+    expect((await request(app).get('/api/admin/recepcion-planta?estado=TODAS').set('x-user-email', CAJONES.email)).status).toBe(200);
+
+    const connMin = {
+      beginTransaction: jest.fn(),
+      commit: jest.fn(),
+      rollback: jest.fn(),
+      query: jest.fn().mockResolvedValue([{ affectedRows: 1 }])
+    };
+    pool.query.mockResolvedValueOnce([[CAJONES]]);
+    withAuditConnection.mockImplementationOnce(async (_u, fn) => fn(connMin));
+    expect((await request(app).post('/api/admin/recepcion-planta/2140486').set('x-user-email', CAJONES.email).send({
+      retornables: [{ id_remito_cajones_item: 0 }],
+      devoluciones: [{ Productoid: 10 }]
+    })).status).toBe(200);
   });
 });

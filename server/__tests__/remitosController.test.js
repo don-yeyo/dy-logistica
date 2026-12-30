@@ -132,22 +132,33 @@ describe('RemitosController V2.0 (Firmas con GPS)', () => {
       .mockResolvedValueOnce([[CHOFER]])
       .mockResolvedValueOnce([[{ Id_etapa: 'E1', Lugar_de_Entrega: 'CAPILLA', Id_cliente: 50, Cliente: 'CLI 50' }]])
       .mockResolvedValueOnce([[{ Id_etapa: 'E1', Id_transaccion_remito: 500, Numeroremito: 'R-500' }]])
-      .mockResolvedValueOnce([[{ Id_remito_firmado: 1, Id_etapa: 'E1', Transaccionid: 2140486, Firmado_cliente: 1, Firmado_distribuidor: 0, Latitud: -34.603722, Longitud: -58.381592 }]]);
+      .mockResolvedValueOnce([[{ Id_remito_firmado: 1, Id_etapa: 'E1', Transaccionid: 2140486, Firmado_cliente: 1, Firmado_distribuidor: 0, Latitud: -34.603722, Longitud: -58.381592 }]])
+      .mockResolvedValueOnce([[]])
+      .mockResolvedValueOnce([[{ estado: 'PENDIENTE' }]]);
 
     const etapaRes = await request(app)
       .get('/api/remitos/firmas-etapa/2140486?lugar=CAPILLA')
       .set('x-user-email', CHOFER.email);
     expect(etapaRes.status).toBe(200);
     expect(etapaRes.body.etapas[0].firmas[0].imagen_preview_url).toContain('/api/remitos/firmas/1/imagen');
+    expect(etapaRes.body.estado_cierre).toBe('PENDIENTE');
 
-    // POST validar firmante obligatorio
+    // POST con ambos firmantes en 0 (sin firma presente) ahora está permitido (201)
     pool.query.mockResolvedValueOnce([[CHOFER]]);
-    withAuditConnection.mockImplementationOnce(async (_u, fn) => fn({ query: jest.fn() }));
-    const badSigner = await request(app)
+    const connNoSig = {
+      query: jest.fn(async (sql) => {
+        if (sql.includes('INSERT INTO')) return [{ insertId: 76 }];
+        return [[{ Id_remito_firmado: 76, Id_etapa: 'E1', Transaccionid: 2140486, Firmado_cliente: 0, Firmado_distribuidor: 0, Url_imagen: 'https://sp/a.jpg' }]];
+      })
+    };
+    withAuditConnection.mockImplementationOnce(async (_u, fn) => fn(connNoSig));
+    const noSignerOk = await request(app)
       .post('/api/remitos/firmas')
       .set('x-user-email', CHOFER.email)
       .send({ Id_etapa: 'E1', Transaccionid: 2140486, Url_imagen: 'https://sp/a.jpg' });
-    expect(badSigner.status).toBe(400);
+    expect(noSignerOk.status).toBe(201);
+    expect(noSignerOk.body.firma.Firmado_cliente).toBe(false);
+    expect(noSignerOk.body.firma.Firmado_distribuidor).toBe(false);
 
     // POST coords inválidas
     pool.query.mockResolvedValueOnce([[CHOFER]]);
@@ -184,9 +195,17 @@ describe('RemitosController V2.0 (Firmas con GPS)', () => {
     expect(postOk.status).toBe(201);
     expect(postOk.body.firma.Nro_remito).toBe('R-500');
 
-    // PATCH sin firmantes -> 400
+    // PATCH sin firmantes (0/0) ahora está permitido ("Sin firma presente")
     pool.query.mockResolvedValueOnce([[CHOFER]]);
-    expect((await request(app).patch('/api/remitos/firmas/77').set('x-user-email', CHOFER.email).send({ Firmado_cliente: false, Firmado_distribuidor: false })).status).toBe(400);
+    const connPatchZero = {
+      query: jest.fn(async (sql) => {
+        if (sql.includes('SELECT Id_remito_firmado')) return [[{ Id_remito_firmado: 77 }]];
+        if (sql.includes('UPDATE')) return [{ affectedRows: 1 }];
+        return [[{ Id_remito_firmado: 77, Id_etapa: 'E1', Transaccionid: 2140486, Firmado_cliente: 0, Firmado_distribuidor: 0 }]];
+      })
+    };
+    withAuditConnection.mockImplementationOnce(async (_u, fn) => fn(connPatchZero));
+    expect((await request(app).patch('/api/remitos/firmas/77').set('x-user-email', CHOFER.email).send({ Firmado_cliente: false, Firmado_distribuidor: false })).status).toBe(200);
 
     // PATCH ok
     pool.query.mockResolvedValueOnce([[CHOFER]]);
@@ -242,7 +261,7 @@ describe('RemitosController V2.0 (Firmas con GPS)', () => {
       .send({
         items: [
           { queue_id: 1, Id_etapa: 'E1', Transaccionid: 2140486, Firmado_cliente: 1, Url_imagen: 'https://sp/a.jpg' },
-          { queue_id: 2, Id_etapa: 'E1', Transaccionid: 2140486, Url_imagen: 'https://sp/b.jpg' }
+          { queue_id: 2, Id_etapa: 'E1', Transaccionid: 2140486 }
         ]
       });
     expect(syncRes.status).toBe(200);
@@ -378,6 +397,8 @@ describe('RemitosController V2.0 (Firmas con GPS)', () => {
       .mockResolvedValueOnce([[CHOFER]])
       .mockResolvedValueOnce([[{ Id_etapa: 'E1', Lugar_de_Entrega: null, Id_cliente: null, Cliente: null }]])
       .mockResolvedValueOnce([[{ Id_etapa: 'E1', Id_transaccion_remito: 501, Numeroremito: null }]])
+      .mockResolvedValueOnce([[]])
+      .mockResolvedValueOnce([[]])
       .mockResolvedValueOnce([[]]);
     expect((await request(app).get('/api/remitos/firmas-etapa/2140486').set('x-user-email', CHOFER.email)).status).toBe(200);
   });

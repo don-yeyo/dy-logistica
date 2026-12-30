@@ -281,4 +281,79 @@ describe('EmailService & SugerenciasController', () => {
       })
     );
   });
+
+  test('sendInformeCierreEmail cubre cierre normal, corrección con diff, sin email responsable (solo BCC) y skip', async () => {
+    process.env.EMAIL_TEST_MODE = 'false';
+    process.env.INFORME_EMAIL_BCC = '';
+    process.env.DEVOLUCIONES_EMAIL_BCC = '';
+    emailService.internalTransporter = { sendMail: mockPrimarySendMail };
+    emailService.fallbackTransporter = null;
+
+    // Sin destinatario ni BCC -> skip
+    const rSkip = await emailService.sendInformeCierreEmail({
+      hojaRuta: { Transaccionid: 1, Hoja_de_ruta: '25952' },
+      lugar: 'L1',
+      destinatario: { nombre: 'Op', email: '' },
+      bcc: '',
+      clientesInformes: []
+    });
+    expect(rSkip).toEqual(expect.objectContaining({ sent: false, skipped: true, reason: 'SIN_DESTINATARIOS' }));
+
+    // Con destinatario + BCC y esCorreccion=true
+    mockPrimarySendMail.mockResolvedValueOnce({ messageId: 'c1' });
+    const rCorr = await emailService.sendInformeCierreEmail({
+      hojaRuta: { Transaccionid: 1, Hoja_de_ruta: '25952' },
+      lugar: 'L1',
+      chofer: { nombre: 'Chofer A', email: 'a@dy.com' },
+      destinatario: { nombre: 'Operador', email: 'op@cliente.com' },
+      bcc: 'logistica@donyeyo.com.ar',
+      esCorreccion: true,
+      cambiosResumen: ['Cajones devueltos 2 → 3'],
+      clientesInformes: [
+        {
+          Id_cliente: 5,
+          Cliente: 'CLI 5',
+          retornables: { cajones_entregados: 4, cajones_devueltos: 3, pallets_entregados: 1, pallets_devueltos: 2 },
+          novedades: [{ Tipo: 'DEVOLUCION', Motivo_diferencia: 'ROTO', Producto: 'Pan', Cantidad: 2, fecha_vencimiento: '2027-01-10' }],
+          firmas: [
+            { Nro_remito: 'R-1', Firmado_cliente: true, Firmado_distribuidor: true },
+            { Nro_remito: 'R-2', Firmado_cliente: true, Firmado_distribuidor: false },
+            { Nro_remito: 'R-3', Firmado_cliente: false, Firmado_distribuidor: true },
+            { Nro_remito: 'R-4', Firmado_cliente: false, Firmado_distribuidor: false }
+          ]
+        }
+      ]
+    });
+    expect(rCorr.sent).toBe(true);
+    expect(mockPrimarySendMail.mock.calls[0][0].subject).toContain('[CORRECCIÓN]');
+
+    // Sin email responsable -> envía solo a BCC sin error bloqueante
+    mockPrimarySendMail.mockResolvedValueOnce({ messageId: 'c2' });
+    const rBccOnly = await emailService.sendInformeCierreEmail({
+      hojaRuta: { Transaccionid: 1, Hoja_de_ruta: '25952' },
+      lugar: 'L1',
+      destinatario: { nombre: 'Sin Mail', email: '' },
+      bcc: 'bcc@donyeyo.com.ar',
+      esCorreccion: true,
+      cambiosResumen: [],
+      clientesInformes: [{ Id_cliente: 6, Cliente: 'CLI 6', retornables: {}, novedades: [], firmas: [] }]
+    });
+    expect(rBccOnly.sent).toBe(true);
+    expect(rBccOnly.sinEmailResponsable).toBe(true);
+    expect(mockPrimarySendMail.mock.calls[1][0].to).toBe('bcc@donyeyo.com.ar');
+
+    // Modo testing sin destinatario ni BCC + con EMAIL_TEST_RECIPIENT
+    process.env.EMAIL_TEST_MODE = 'true';
+    process.env.EMAIL_TEST_RECIPIENT = 'qa@donyeyo.com.ar';
+    mockPrimarySendMail.mockResolvedValueOnce({ messageId: 'c3' });
+    const rTest = await emailService.sendInformeCierreEmail({
+      hojaRuta: { Transaccionid: 99 },
+      lugar: '',
+      chofer: { email: 'ch@dy.com' },
+      destinatario: { email: 'op@c.com' },
+      bcc: 'b@dy.com',
+      clientesInformes: [{ Id_cliente: 7, novedades: [{ Productoid: 1, codigo_motivo_dif: 2, Cantidad: -1 }], firmas: [{ Firmado_cliente: true }] }]
+    });
+    expect(rTest.simulatedTest).toBe(true);
+  });
 });

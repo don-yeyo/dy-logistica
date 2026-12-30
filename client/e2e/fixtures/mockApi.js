@@ -14,9 +14,11 @@ export async function installMockApi(page, userEmail = 'chofer.perez@donyeyo.com
       firmasPost: 0,
       firmasPatch: 0,
       firmasDelete: 0,
+      cerrarPost: 0,
       motivosPut: 0,
       sugerenciasPost: 0
     },
+    informesCerrados: {},
     novedades: [],
     retornables: [
       {
@@ -140,17 +142,74 @@ export async function installMockApi(page, userEmail = 'chofer.perez@donyeyo.com
       }
     }
 
+    if (pathname.includes('/hojas-ruta/') && pathname.endsWith('/productos-cliente')) {
+      return fulfillJson(route, 200, {
+        ok: true,
+        source: 'finnegans',
+        productos: [
+          { id_producto: 10, codigo: 'P10', nombre: 'SALAME MILÁN X KG', codigomtx: '7795293202158' }
+        ]
+      });
+    }
+
+    if (pathname.includes('/hojas-ruta/') && pathname.endsWith('/estado-lugar')) {
+      const hasFoto = state.firmas.some(
+        (f) => Number(f.Id_transaccion_remito) === 500 || f.Nro_remito === 'R-0050-008001'
+      );
+      return fulfillJson(route, 200, {
+        ok: true,
+        hoja_ruta_cerrada: false,
+        clientes: [
+          {
+            Id_cliente: 50,
+            Cliente: 'BRANDING TEAM S.A.',
+            estado: state.informesCerrados[50] ? 'CERRADO' : 'ABIERTO',
+            total_novedades: state.novedades.length,
+            has_retornables: state.calls.retornablesPost > 0,
+            total_remitos: 1,
+            total_firmas: state.firmas.length,
+            remitos_sin_foto: hasFoto ? [] : [{ Id_transaccion_remito: 500, Numeroremito: 'R-0050-008001' }],
+            sin_registros: state.novedades.length === 0 && state.calls.retornablesPost === 0 && state.firmas.length === 0
+          }
+        ],
+        remitos_sin_foto_mensajes: hasFoto ? [] : ['Falta fotografía de Remito R-0050-008001']
+      });
+    }
+
+    if (pathname.includes('/hojas-ruta/') && pathname.endsWith('/cerrar-informe') && method === 'POST') {
+      state.calls.cerrarPost += 1;
+      state.informesCerrados[50] = true;
+      return fulfillJson(route, 200, {
+        ok: true,
+        message: 'Informe cerrado y enviado correctamente.',
+        es_correccion: false,
+        email_result: { sent: true, simulatedTest: false }
+      });
+    }
+
+    if (pathname.includes('/hojas-ruta/') && pathname.endsWith('/reabrir-cliente') && method === 'POST') {
+      const body = req.postDataJSON() || {};
+      delete state.informesCerrados[Number(body.id_cliente)];
+      return fulfillJson(route, 200, { ok: true, message: 'Reabierto.' });
+    }
+
     if (pathname.includes('/hojas-ruta/') && pathname.endsWith('/retornables')) {
       if (method === 'GET') {
-        return fulfillJson(route, 200, { ok: true, hoja_ruta: hrRow, lugar: LUGAR_CAPILLA, items: state.retornables });
+        return fulfillJson(route, 200, {
+          ok: true,
+          hoja_ruta: hrRow,
+          lugar: LUGAR_CAPILLA,
+          informes_clientes: state.informesCerrados[50] ? [{ Id_cliente: 50, estado: 'CERRADO' }] : [],
+          items: state.retornables
+        });
       }
       if (method === 'POST') {
         const body = req.postDataJSON() || {};
         state.calls.retornablesPost += 1;
         state.retornables = (body.items || []).map((it) => ({
           ...it,
-          diferencia_cajones: Number(it.cajones_entregados) - Number(it.cajones_devueltos),
-          diferencia_pallets: Number(it.pallets_entregados) - Number(it.pallets_devueltos)
+          diferencia_cajones: Number(it.cajones_devueltos) - Number(it.cajones_entregados),
+          diferencia_pallets: Number(it.pallets_devueltos) - Number(it.pallets_entregados)
         }));
         return fulfillJson(route, 200, { ok: true, items: state.retornables });
       }
@@ -161,6 +220,8 @@ export async function installMockApi(page, userEmail = 'chofer.perez@donyeyo.com
         ok: true,
         transaccion_id: 2140486,
         lugar: LUGAR_CAPILLA,
+        estado_cierre: 'PENDIENTE',
+        informes_clientes: state.informesCerrados[50] ? [{ Id_cliente: 50, estado: 'CERRADO' }] : [],
         etapas: [
           {
             Id_etapa: '2140486-1',
