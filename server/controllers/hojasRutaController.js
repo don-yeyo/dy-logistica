@@ -6,6 +6,7 @@ const {
 } = require('../config/v2Schema');
 const finnegansService = require('../services/finnegansService');
 const { emailService } = require('../services/emailService');
+const { remitoNumbersMatch } = require('../services/remitoNormalizer');
 
 const NON_NEGATIVE_INT_REGEX = /^\d+$/;
 const POSITIVE_INT_REGEX = /^[1-9]\d*$/;
@@ -1359,13 +1360,6 @@ async function computeEstadoLugarData(transaccionId, cleanLugar) {
       (f) => Number(f.Id_cliente) === cid || (cli.Id_etapa && String(f.Id_etapa) === String(cli.Id_etapa))
     );
 
-    const coveredIds = new Set();
-    const coveredNros = new Set();
-    for (const f of cliFirmas) {
-      if (f.Id_transaccion_remito) coveredIds.add(Number(f.Id_transaccion_remito));
-      if (f.Nro_remito) coveredNros.add(String(f.Nro_remito).trim().toLowerCase());
-    }
-
     const seenRem = new Set();
     const remitosSinFoto = [];
     for (const r of cliRemitos) {
@@ -1373,7 +1367,12 @@ async function computeEstadoLugarData(transaccionId, cleanLugar) {
       if (seenRem.has(rid)) continue;
       seenRem.add(rid);
       const nro = r.Numeroremito || String(rid);
-      const covered = coveredIds.has(rid) || coveredNros.has(String(nro).trim().toLowerCase());
+      const covered = cliFirmas.some((f) => {
+        if (f.Id_transaccion_remito && Number(f.Id_transaccion_remito) === rid) return true;
+        if (f.Nro_remito && String(f.Nro_remito).trim() === String(rid)) return true;
+        if (f.Nro_remito && remitoNumbersMatch(f.Nro_remito, nro)) return true;
+        return false;
+      });
       if (!covered) {
         remitosSinFoto.push({ Id_transaccion_remito: rid, Numeroremito: nro });
       }

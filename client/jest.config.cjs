@@ -16,7 +16,8 @@ module.exports = {
     'src/services/draftStorage.js',
     'src/services/draftSaver.js',
     'src/services/offlineSync.js',
-    'src/services/urlResolver.js'
+    'src/services/urlResolver.js',
+    'src/services/remitoNormalizer.js'
   ],
   coverageDirectory: 'coverage',
   coverageReporters: ['text', 'text-summary', 'lcov'],

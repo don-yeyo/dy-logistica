@@ -77,7 +77,8 @@ export default function BarcodeScanner({
   manualModalTitle = 'Ingreso Manual',
   manualModalDescription = 'Ingrese el número que figura debajo del código de barras impreso en el remito.',
   manualPlaceholder = 'Ej: 1048751',
-  manualSubmitLabel = 'Buscar Remito'
+  manualSubmitLabel = 'Buscar Remito',
+  manualInputMode = 'text'
 }) {
   const [scannerId] = useState(() => `reader-${Math.random().toString(36).substring(2, 9)}`);
   const [torchOn, setTorchOn] = useState(false);
@@ -380,7 +381,7 @@ return (
               <input
                 type="text"
                 autoFocus
-                inputMode="numeric"
+                inputMode={manualInputMode}
                 className="scanner-manual-input"
                 placeholder={manualPlaceholder}
                 value={manualCode}

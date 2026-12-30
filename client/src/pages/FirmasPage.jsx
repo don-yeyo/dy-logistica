@@ -21,6 +21,12 @@ import {
   getPendingControls
 } from '../services/offlineStorage';
 import { dataUrlToFile, isConnectivityError } from '../services/draftSaver';
+import {
+  normalizeRemitoNumber,
+  parseSafeTransaccionId,
+  remitoNumbersMatch,
+  findMatchingRemitoInList
+} from '../services/remitoNormalizer';
 import { useAuth } from '../config/AuthContext';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import {
@@ -107,6 +113,8 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
   const [captureStep, setCaptureStep] = useState('scanner'); // 'scanner' | 'form'
   const [signerChoice, setSignerChoice] = useState({ cliente: false, distribuidor: false });
   const [selectedRemito, setSelectedRemito] = useState({ id: '', nro: '' });
+  const [resolvingRemito, setResolvingRemito] = useState(false);
+  const [remitoHint, setRemitoHint] = useState(null);
   const [photoSavedForScan, setPhotoSavedForScan] = useState(false);
   const [missingPhotoWarning, setMissingPhotoWarning] = useState(null);
 
@@ -219,6 +227,8 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
     setCaptureEtapa(etapa);
     setSignerChoice({ cliente: false, distribuidor: false });
     setSelectedRemito({ id: '', nro: '' });
+    setResolvingRemito(false);
+    setRemitoHint(null);
     setPhotoSavedForScan(false);
     setCaptureStep('scanner');
   };
@@ -226,6 +236,8 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
   const forceCloseCaptureModal = () => {
     setCaptureEtapa(null);
     setCaptureStep('scanner');
+    setResolvingRemito(false);
+    setRemitoHint(null);
     setPhotoSavedForScan(false);
     setMissingPhotoWarning(null);
   };
@@ -242,23 +254,65 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
   const handleBarcodeRemito = async (code) => {
     const clean = String(code || '').trim();
     setPhotoSavedForScan(false);
+    setRemitoHint(null);
     setCaptureStep('form');
-    if (!clean) return;
+    if (!clean) {
+      setSelectedRemito({ id: '', nro: '' });
+      return;
+    }
 
+    // 1) Intentar resolver instantáneamente contra los remitos de la etapa actual o del lugar (funciona offline)
+    const etapaMatch = findMatchingRemitoInList(clean, captureEtapa?.remitos || []);
+    const anyMatch =
+      etapaMatch ||
+      findMatchingRemitoInList(
+        clean,
+        etapas.flatMap((e) => e.remitos || [])
+      );
+    if (anyMatch) {
+      setSelectedRemito({
+        id: anyMatch.Id_transaccion_remito ? String(anyMatch.Id_transaccion_remito) : '',
+        nro: anyMatch.Numeroremito || normalizeRemitoNumber(clean) || clean
+      });
+      return;
+    }
+
+    // 2) Consultar al backend para traducir TransaccionId / variantes de formato al comprobante fiscal
+    setResolvingRemito(true);
     try {
       if (navigator.onLine) {
         const res = await searchRemitoByCode(clean);
         if (res?.ok && res.remito) {
           setSelectedRemito({
             id: String(res.remito.finne_transaccionID),
-            nro: res.remito.finne_Comprobante || clean
+            nro: res.remito.finne_Comprobante || normalizeRemitoNumber(clean) || clean
           });
           return;
         }
       }
-      setSelectedRemito({ id: /^\d+$/.test(clean) ? clean : '', nro: clean });
+      const normalized = normalizeRemitoNumber(clean);
+      if (normalized) {
+        setSelectedRemito({ id: '', nro: normalized });
+      } else {
+        const safeId = parseSafeTransaccionId(clean);
+        setSelectedRemito({ id: safeId ? String(safeId) : '', nro: clean });
+        setRemitoHint(
+          'No se encontró el comprobante en la BD local para este código; se usará el código leído o podés volver a escanear / ingresar el N° de remito.'
+        );
+      }
     } catch {
-      setSelectedRemito({ id: /^\d+$/.test(clean) ? clean : '', nro: clean });
+      const normalized = normalizeRemitoNumber(clean);
+      if (normalized) {
+        setSelectedRemito({ id: '', nro: normalized });
+      } else {
+        const safeId = parseSafeTransaccionId(clean);
+        setSelectedRemito({ id: safeId ? String(safeId) : '', nro: clean });
+        setRemitoHint(
+          'No se encontró el comprobante en la BD local para este código; se usará el código leído o podés volver a escanear / ingresar el N° de remito.'
+        );
+      }
+    } finally {
+      setResolvingRemito(false);
     }
   };
 
@@ -384,16 +438,16 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
 
   const getMissingRemitosForEtapa = (etapa) => {
     const offlineHere = pendingOffline.filter((p) => String(p.Id_etapa) === String(etapa.Id_etapa));
-    const coveredIds = new Set();
-    const coveredNros = new Set();
-    for (const f of [...(etapa.firmas || []), ...offlineHere]) {
-      if (f.Id_transaccion_remito) coveredIds.add(Number(f.Id_transaccion_remito));
-      if (f.Nro_remito) coveredNros.add(String(f.Nro_remito).trim().toLowerCase());
-    }
+    const firmasAll = [...(etapa.firmas || []), ...offlineHere];
     return (etapa.remitos || []).filter((r) => {
-      const idOk = coveredIds.has(Number(r.Id_transaccion_remito));
-      const nroOk = r.Numeroremito && coveredNros.has(String(r.Numeroremito).trim().toLowerCase());
-      return !idOk && !nroOk;
+      const rid = Number(r.Id_transaccion_remito);
+      const isCovered = firmasAll.some((f) => {
+        if (f.Id_transaccion_remito && Number(f.Id_transaccion_remito) === rid) return true;
+        if (f.Nro_remito && String(f.Nro_remito).trim() === String(rid)) return true;
+        if (f.Nro_remito && r.Numeroremito && remitoNumbersMatch(f.Nro_remito, r.Numeroremito)) return true;
+        return false;
+      });
+      return !isCovered;
     });
   };
 
@@ -623,6 +677,9 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
               onScanSuccess={handleBarcodeRemito}
               manualButtonLabel="Ingresar número manualmente"
               manualSubmitLabel="Usar Remito"
+              manualInputMode="text"
+              manualPlaceholder="Ej: 2220014 o R-0005-00473032"
+              manualModalDescription="Ingrese el número del código de barras (ID de transacción) o el número de comprobante (ej. R-0005-00473032, 0005-00473032 o 000500473032)."
             />
           </div>
         </div>
@@ -646,16 +703,21 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
                   type="text"
                   readOnly
                   className="firma-scanned-input"
-                  value={hasValidScan ? selectedRemito.nro : 'Sin código escaneado'}
+                  value={resolvingRemito ? 'Buscando comprobante...' : hasValidScan ? selectedRemito.nro : 'Sin código escaneado'}
                   aria-label="Código de remito escaneado"
                 />
               </div>
+              {remitoHint && !resolvingRemito && (
+                <small style={{ color: 'var(--text-muted)', fontSize: '0.78rem', lineHeight: 1.35 }}>
+                  {remitoHint}
+                </small>
+              )}
 
               <button
                 type="button"
                 className="dev-scan-btn"
                 style={{ width: '100%', justifyContent: 'center' }}
-                disabled={saving}
+                disabled={saving || resolvingRemito}
                 onClick={() => setCaptureStep('scanner')}
               >
                 <ScanLine size={17} />
@@ -665,13 +727,13 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
               <div className="firma-switches-group">
                 <ToggleSwitch
                   checked={signerChoice.cliente}
-                  disabled={!hasValidScan || saving}
+                  disabled={!hasValidScan || saving || resolvingRemito}
                   label="Firmado por Cliente"
                   onChange={(val) => setSignerChoice((prev) => ({ ...prev, cliente: val }))}
                 />
                 <ToggleSwitch
                   checked={signerChoice.distribuidor}
-                  disabled={!hasValidScan || saving}
+                  disabled={!hasValidScan || saving || resolvingRemito}
                   label="Firmado por Distribuidor u Operador"
                   onChange={(val) => setSignerChoice((prev) => ({ ...prev, distribuidor: val }))}
                 />
@@ -681,7 +743,7 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
                 type="button"
                 className="admin-btn admin-btn-primary"
                 style={{ width: '100%', justifyContent: 'center', padding: '12px 14px', fontSize: '0.94rem' }}
-                disabled={!hasValidScan || saving}
+                disabled={!hasValidScan || saving || resolvingRemito}
                 onClick={handleDirectCameraClick}
               >
                 {saving ? (

@@ -70,7 +70,7 @@ test.describe('App Móvil Chofer V2.1 - Flujo Encadenado', () => {
     await page.getByRole('button', { name: 'Registrar Remito' }).click();
     await expect(page.getByRole('heading', { name: 'Escanear código de barras del remito' })).toBeVisible();
     await page.getByRole('button', { name: 'Ingresar número manualmente' }).click();
-    await page.locator('.scanner-manual-input').fill('R-0050-008001');
+    await page.locator('.scanner-manual-input').fill('005000008001');
     await page.getByRole('button', { name: 'Usar Remito' }).click();
 
     await expect(page.getByRole('heading', { name: 'Remitos de BRANDING TEAM S.A.' })).toBeVisible();
@@ -88,6 +88,7 @@ test.describe('App Móvil Chofer V2.1 - Flujo Encadenado', () => {
     await page.getByRole('button', { name: 'Aceptar' }).click();
     expect(mock.getState().calls.firmasPost).toBe(1);
     await expect(page.getByRole('button', { name: 'Registrar otro Remito' })).toBeVisible();
+    await expect(page.getByText('Falta fotografía de Remito R-0050-008001')).toHaveCount(0);
 
     // Editar firmante con switches
     await expect(page.locator('img.firma-thumb-img').first()).toBeVisible();

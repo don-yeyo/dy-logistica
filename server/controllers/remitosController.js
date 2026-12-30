@@ -5,6 +5,7 @@ const { pool, withAuditConnection } = require('../config/db');
 const { getV2Tables } = require('../config/v2Schema');
 const SharePointService = require('../services/sharepointService');
 const { uploadsDir } = require('../middlewares/uploadMiddleware');
+const { normalizeRemitoNumber, parseSafeTransaccionId } = require('../services/remitoNormalizer');
 
 function getSigningSecret() {
   return process.env.API_SECRET_KEY || 'dy_logistica_default_secret';
@@ -101,7 +102,12 @@ async function buscarRemito(req, res) {
       });
     }
 
-    const numericCode = isNaN(rawCode) ? -1 : Number(rawCode);
+    const safeTxId = parseSafeTransaccionId(rawCode);
+    const upperRaw = rawCode.toUpperCase();
+    const normalizedNro = normalizeRemitoNumber(rawCode);
+    const compactAlnum = upperRaw.replace(/[\s\-_/]/g, '');
+    const compactWithR = /^\d{12}$/.test(compactAlnum) ? `R${compactAlnum}` : compactAlnum;
+
     const [rows] = await pool.query(
       `SELECT
          r.Id_transaccion_remito,
@@ -121,13 +127,14 @@ async function buscarRemito(req, res) {
        LEFT JOIN HOJA_RUTA_ETAPA etapa ON etapa.Id_etapa = ir.Id_etapa
        LEFT JOIN HOJA_DE_RUTA hr ON hr.Transaccionid = etapa.Transaccionid_hoja_de_ruta
        LEFT JOIN \`${tables.REMITOS_FIRMADOS}\` rf ON rf.Id_transaccion_remito = r.Id_transaccion_remito
-       WHERE r.Id_transaccion_remito = ?
-          OR CAST(r.Id_transaccion_remito AS CHAR) = ?
-          OR r.Numeroremito = ?
+       WHERE (? IS NOT NULL AND r.Id_transaccion_remito = ?)
+          OR UPPER(TRIM(r.Numeroremito)) = ?
+          OR (? IS NOT NULL AND UPPER(TRIM(r.Numeroremito)) = ?)
+          OR REPLACE(REPLACE(UPPER(TRIM(r.Numeroremito)), '-', ''), ' ', '') IN (?, ?)
        GROUP BY r.Id_transaccion_remito, r.Fecha, r.Organizacioniddestinatarioremito, r.Numeroremito,
                 cl.Codigo, cl.Nombre
        LIMIT 1`,
-      [numericCode, rawCode, rawCode]
+      [safeTxId, safeTxId, upperRaw, normalizedNro, normalizedNro, compactAlnum, compactWithR]
     );
 
     if (!rows || rows.length === 0) {
@@ -480,21 +487,36 @@ async function insertFirmaRecord(connection, tables, user, payload) {
     return { error: 'Las coordenadas de geolocalización son inválidas.' };
   }
 
-  let idTxRemito = payload.Id_transaccion_remito ?? payload.id_transaccion_remito ?? null;
-  idTxRemito = idTxRemito !== null && String(idTxRemito).trim() !== '' ? Number(idTxRemito) : null;
-  if (idTxRemito !== null && (!Number.isInteger(idTxRemito) || idTxRemito <= 0)) {
+  let nroRemito = payload.Nro_remito || payload.nro_remito || null;
+  nroRemito = nroRemito ? String(nroRemito).trim().slice(0, 45) : null;
+  const normalizedNro = nroRemito ? normalizeRemitoNumber(nroRemito) : null;
+  if (normalizedNro) {
+    nroRemito = normalizedNro;
+  }
+
+  let idTxRemito = parseSafeTransaccionId(payload.Id_transaccion_remito ?? payload.id_transaccion_remito);
+  if (normalizedNro && idTxRemito && String(payload.Nro_remito || payload.nro_remito || '').replace(/[\s\-_/]/g, '').includes(String(idTxRemito))) {
     idTxRemito = null;
   }
 
-  let nroRemito = payload.Nro_remito || payload.nro_remito || null;
-  nroRemito = nroRemito ? String(nroRemito).trim().slice(0, 45) : null;
-  if (idTxRemito && !nroRemito) {
+  if (idTxRemito && (!nroRemito || String(nroRemito) === String(idTxRemito))) {
     const [remRows] = await connection.query(
       'SELECT Numeroremito FROM REMITO WHERE Id_transaccion_remito = ? LIMIT 1',
       [idTxRemito]
     );
     if (remRows && remRows.length > 0 && remRows[0].Numeroremito) {
       nroRemito = String(remRows[0].Numeroremito).trim().slice(0, 45);
+    }
+  } else if (!idTxRemito && normalizedNro) {
+    const [remRows] = await connection.query(
+      'SELECT Id_transaccion_remito, Numeroremito FROM REMITO WHERE UPPER(TRIM(Numeroremito)) = ? LIMIT 1',
+      [normalizedNro]
+    );
+    if (remRows && remRows.length > 0) {
+      idTxRemito = Number(remRows[0].Id_transaccion_remito);
+      if (remRows[0].Numeroremito) {
+        nroRemito = String(remRows[0].Numeroremito).trim().slice(0, 45);
+      }
     }
   }
 

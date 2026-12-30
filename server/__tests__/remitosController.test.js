@@ -402,4 +402,80 @@ describe('RemitosController V2.0 (Firmas con GPS)', () => {
       .mockResolvedValueOnce([[]]);
     expect((await request(app).get('/api/remitos/firmas-etapa/2140486').set('x-user-email', CHOFER.email)).status).toBe(200);
   });
+
+  test('buscarRemito y createFirma normalizan formatos fiscales y resuelven TransaccionId <-> Numeroremito', async () => {
+    for (const variant of ['000500473032', '0005-00473032', 'R000500473032']) {
+      pool.query
+        .mockResolvedValueOnce([[CHOFER]])
+        .mockResolvedValueOnce([[{ Id_transaccion_remito: 1766310, Numeroremito: 'R-0005-00473032', total_firmas: 0 }]]);
+      const r = await request(app)
+        .get(`/api/remitos/buscar?transaccion_id=${encodeURIComponent(variant)}`)
+        .set('x-user-email', CHOFER.email);
+      expect(r.status).toBe(200);
+      expect(r.body.remito.finne_Comprobante).toBe('R-0005-00473032');
+      const [, sqlParams] = pool.query.mock.calls[pool.query.mock.calls.length - 1];
+      expect(sqlParams[0]).toBeNull();
+      expect(sqlParams[3]).toBe('R-0005-00473032');
+    }
+
+    // POST cuando el chofer escaneó offline el TransaccionId y quedó Nro_remito = '2220014'
+    pool.query.mockResolvedValueOnce([[CHOFER]]);
+    const connScanOffline = {
+      query: jest.fn(async (sql, params) => {
+        if (sql.includes('SELECT Numeroremito FROM REMITO')) {
+          return [[{ Numeroremito: 'R-0005-00505912' }]];
+        }
+        if (sql.includes('INSERT INTO')) {
+          expect(params[14]).toBe(2220014);
+          expect(params[15]).toBe('R-0005-00505912');
+          return [{ insertId: 90 }];
+        }
+        return [[{ Id_remito_firmado: 90, Id_etapa: 'E1', Transaccionid: 2221635, Id_transaccion_remito: 2220014, Nro_remito: 'R-0005-00505912' }]];
+      })
+    };
+    withAuditConnection.mockImplementationOnce(async (_u, fn) => fn(connScanOffline));
+    const rOfflineTx = await request(app)
+      .post('/api/remitos/firmas')
+      .set('x-user-email', CHOFER.email)
+      .send({
+        Id_etapa: 'E1',
+        Transaccionid: 2221635,
+        Id_transaccion_remito: 2220014,
+        Nro_remito: '2220014',
+        Url_imagen: 'https://sp/off.jpg'
+      });
+    expect(rOfflineTx.status).toBe(201);
+    expect(rOfflineTx.body.firma.Nro_remito).toBe('R-0005-00505912');
+
+    // POST con Nro_remito compacto '000500505912' e Id erróneo 500505912 -> limpia ID y resuelve contra REMITO
+    pool.query.mockResolvedValueOnce([[CHOFER]]);
+    const connByVariant = {
+      query: jest.fn(async (sql, params) => {
+        if (sql.includes('SELECT Id_transaccion_remito, Numeroremito FROM REMITO')) {
+          expect(params[0]).toBe('R-0005-00505912');
+          return [[{ Id_transaccion_remito: 2220014, Numeroremito: 'R-0005-00505912' }]];
+        }
+        if (sql.includes('INSERT INTO')) {
+          expect(params[14]).toBe(2220014);
+          expect(params[15]).toBe('R-0005-00505912');
+          return [{ insertId: 91 }];
+        }
+        return [[{ Id_remito_firmado: 91, Id_etapa: 'E1', Transaccionid: 2221635, Id_transaccion_remito: 2220014, Nro_remito: 'R-0005-00505912' }]];
+      })
+    };
+    withAuditConnection.mockImplementationOnce(async (_u, fn) => fn(connByVariant));
+    const rVariant = await request(app)
+      .post('/api/remitos/firmas')
+      .set('x-user-email', CHOFER.email)
+      .send({
+        Id_etapa: 'E1',
+        Transaccionid: 2221635,
+        Id_transaccion_remito: 500505912,
+        Nro_remito: '000500505912',
+        Url_imagen: 'https://sp/var.jpg'
+      });
+    expect(rVariant.status).toBe(201);
+    expect(rVariant.body.firma.Id_transaccion_remito).toBe(2220014);
+    expect(rVariant.body.firma.Nro_remito).toBe('R-0005-00505912');
+  });
 });
