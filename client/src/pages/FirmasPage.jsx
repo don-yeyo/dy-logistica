@@ -455,6 +455,7 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
           {etapas.map((etapa) => {
             const offlineHere = pendingOffline.filter((p) => String(p.Id_etapa) === String(etapa.Id_etapa));
             const missingRemitos = getMissingRemitosForEtapa(etapa);
+            const hasRegisteredRemito = etapa.firmas.length > 0 || offlineHere.length > 0;
             const isClosed = informesMap[Number(etapa.Id_cliente)]?.estado === 'CERRADO';
 
             return (
@@ -472,7 +473,7 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
                   }
                 }}
               >
-                <div className="dev-client-header" style={{ cursor: isClosed ? 'pointer' : 'default' }}>
+                <div className="dev-client-header firma-client-header" style={{ cursor: isClosed ? 'pointer' : 'default' }}>
                   <div style={{ textAlign: 'left', minWidth: 0 }}>
                     <div className="dev-client-name" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       {isClosed && <Lock size={14} />}
@@ -487,16 +488,15 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
                   </div>
                   <button
                     type="button"
-                    className="admin-btn admin-btn-primary"
+                    className="admin-btn admin-btn-primary firma-register-btn"
                     disabled={isClosed}
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}
                     onClick={(e) => {
                       e.stopPropagation();
                       if (!isClosed) openCaptureModal(etapa);
                     }}
                   >
                     <Camera size={16} />
-                    <span>Fotografiar</span>
+                    <span>{hasRegisteredRemito ? 'Registrar otro Remito' : 'Registrar Remito'}</span>
                   </button>
                 </div>
 

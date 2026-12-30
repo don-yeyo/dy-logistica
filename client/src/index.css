@@ -8167,6 +8167,47 @@ body {
   color: #fdba74;
 }
 
+.firma-client-header {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.firma-client-header > div {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.firma-register-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+@media (max-width: 520px) {
+  .firma-client-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .firma-client-header > div {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+
+  .firma-register-btn {
+    width: 100%;
+    padding: 10px 14px;
+    font-size: 0.88rem;
+    white-space: normal;
+    text-align: center;
+  }
+}
+
 /* ============================================================================
    CIERRE DE INFORMES: BOTONES SEPARADOS PARA EVITAR TOQUES ACCIDENTALES
    ============================================================================ */

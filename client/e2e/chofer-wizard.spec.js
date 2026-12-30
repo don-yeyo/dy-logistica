@@ -67,7 +67,7 @@ test.describe('App Móvil Chofer V2.1 - Flujo Encadenado', () => {
     // Paso 5: Firmas (abre scanner primero -> Remitos de [cliente] -> switches -> cámara directa)
     await page.locator('.bottom-nav-btn', { hasText: 'Firmas' }).click();
     await expect(page.getByText('Falta fotografía de Remito R-0050-008001')).toBeVisible();
-    await page.getByRole('button', { name: 'Fotografiar' }).click();
+    await page.getByRole('button', { name: 'Registrar Remito' }).click();
     await expect(page.getByRole('heading', { name: 'Escanear código de barras del remito' })).toBeVisible();
     await page.getByRole('button', { name: 'Ingresar número manualmente' }).click();
     await page.locator('.scanner-manual-input').fill('R-0050-008001');
@@ -87,6 +87,7 @@ test.describe('App Móvil Chofer V2.1 - Flujo Encadenado', () => {
     await expect(page.getByText('Registro guardado')).toBeVisible();
     await page.getByRole('button', { name: 'Aceptar' }).click();
     expect(mock.getState().calls.firmasPost).toBe(1);
+    await expect(page.getByRole('button', { name: 'Registrar otro Remito' })).toBeVisible();
 
     // Editar firmante con switches
     await expect(page.locator('img.firma-thumb-img').first()).toBeVisible();
