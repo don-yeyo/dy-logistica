@@ -90,6 +90,14 @@ export async function fetchNovedadesHojaRuta(transaccionId, lugar = '') {
   return data;
 }
 
+export async function fetchProductosClienteHojaRuta(transaccionId, { idCliente, clienteCodigo } = {}) {
+  const params = {};
+  if (idCliente) params.id_cliente = idCliente;
+  if (clienteCodigo) params.cliente_codigo = clienteCodigo;
+  const { data } = await api.get(`/hojas-ruta/${transaccionId}/productos-cliente`, { params });
+  return data;
+}
+
 export async function saveNovedadesHojaRuta(transaccionId, payload) {
   const { data } = await api.post(`/hojas-ruta/${transaccionId}/novedades`, payload);
   return data;

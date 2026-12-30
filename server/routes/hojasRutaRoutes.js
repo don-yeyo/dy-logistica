@@ -16,6 +16,7 @@ router.get('/:transaccionId/lugares', hojasRutaController.getLugaresByTransaccio
 
 // Sección 4.2.1 V2.0: Novedades (unifica entregas y devoluciones)
 router.get('/:transaccionId/novedades', hojasRutaController.getNovedadesByTransaccion);
+router.get('/:transaccionId/productos-cliente', hojasRutaController.getProductosCliente);
 router.post('/:transaccionId/novedades', validateBody(novedadesSaveSchema), hojasRutaController.guardarNovedades);
 
 // Sección 4.2.3 V2.0: Retornables (Cajones y Pallets) + alias /cajones

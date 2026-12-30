@@ -1,7 +1,7 @@
 import { openDB } from 'idb';
 
 const DB_NAME = 'dy_logistica_offline_db';
-const DB_VERSION = 4;
+const DB_VERSION = 5;
 
 function buildLugarCacheKey(transaccionId, lugar = '') {
   const cleanLugar = String(lugar || '').trim().toLowerCase();
@@ -32,6 +32,9 @@ export async function initOfflineDB() {
       }
       if (!db.objectStoreNames.contains('firmas_cache')) {
         db.createObjectStore('firmas_cache', { keyPath: 'Transaccionid' });
+      }
+      if (!db.objectStoreNames.contains('productos_cliente_cache')) {
+        db.createObjectStore('productos_cliente_cache', { keyPath: 'cacheKey' });
       }
     }
   });
@@ -142,6 +145,29 @@ export async function getCachedFirmasEtapa(transaccionId, lugar = '') {
     return await db.get('firmas_cache', buildLugarCacheKey(transaccionId, lugar));
   } catch (error) {
     console.warn('[OfflineDB] Error al leer firmas cacheadas:', error);
+    return null;
+  }
+}
+
+export async function cacheProductosCliente(clienteKey, payload) {
+  try {
+    const db = await initOfflineDB();
+    await db.put('productos_cliente_cache', {
+      ...payload,
+      cacheKey: String(clienteKey || '').trim().toLowerCase(),
+      cachedAt: Date.now()
+    });
+  } catch (error) {
+    console.warn('[OfflineDB] Error al cachear productos del cliente:', error);
+  }
+}
+
+export async function getCachedProductosCliente(clienteKey) {
+  try {
+    const db = await initOfflineDB();
+    return await db.get('productos_cliente_cache', String(clienteKey || '').trim().toLowerCase());
+  } catch (error) {
+    console.warn('[OfflineDB] Error al leer productos cacheados del cliente:', error);
     return null;
   }
 }

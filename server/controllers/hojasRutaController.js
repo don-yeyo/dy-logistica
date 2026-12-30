@@ -4,6 +4,7 @@ const {
   getRetornableProductIds,
   getCajonesTipos
 } = require('../config/v2Schema');
+const finnegansService = require('../services/finnegansService');
 
 const NON_NEGATIVE_INT_REGEX = /^\d+$/;
 const POSITIVE_INT_REGEX = /^[1-9]\d*$/;
@@ -1105,10 +1106,71 @@ async function guardarRetornables(req, res) {
   }
 }
 
+/**
+ * Productos comercializados con un cliente (endpoint Finnegans DYPortalProductosAPI_V26_1)
+ * con caché LRU en memoria y fallback al maestro local PRODUCTO.
+ */
+async function getProductosCliente(req, res) {
+  try {
+    const { transaccionId } = req.params;
+    const hojaRuta = await findHojaRutaHeader(transaccionId, req.user);
+    if (!hojaRuta) {
+      return res.status(404).json({
+        ok: false,
+        error: 'Hoja de ruta no encontrada o no asignada al chofer autenticado.'
+      });
+    }
+
+    let clienteCodigo = String(req.query.cliente_codigo || '').trim();
+    const idCliente = req.query.id_cliente ? Number(req.query.id_cliente) : null;
+
+    if (!clienteCodigo && idCliente && Number.isInteger(idCliente) && idCliente > 0) {
+      const [orgRows] = await pool.query(
+        'SELECT Codigo FROM ORGANIZACION WHERE Organizacionid = ? LIMIT 1',
+        [idCliente]
+      );
+      clienteCodigo = String(orgRows?.[0]?.Codigo || '').trim();
+    }
+
+    const [localProducts] = await pool.query(
+      `SELECT
+         Productoid AS id_producto,
+         Codigo AS codigo,
+         Nombre AS nombre,
+         TRIM(COALESCE(Codigomtx, '')) AS codigomtx
+       FROM PRODUCTO
+       WHERE Activo = '1' OR Activo = 1 OR Activo IS NULL
+       ORDER BY Nombre ASC`
+    );
+
+    const result = await finnegansService.getProductsByClientCode(
+      clienteCodigo,
+      localProducts || []
+    );
+
+    return res.json({
+      ok: true,
+      cliente_codigo: clienteCodigo || null,
+      id_cliente: idCliente || null,
+      source: result.source,
+      warning: result.warning,
+      productos: result.productos || []
+    });
+  } catch (error) {
+    console.error(`[HojasRutaController.getProductosCliente] Error: ${error.message}`);
+    return res.status(500).json({
+      ok: false,
+      error: 'Error al obtener la lista de productos del cliente.',
+      details: error.message
+    });
+  }
+}
+
 module.exports = {
   getHojasDeRuta,
   getLugaresByTransaccion,
   getNovedadesByTransaccion,
+  getProductosCliente,
   guardarNovedades,
   getRetornablesByTransaccion,
   guardarRetornables,
