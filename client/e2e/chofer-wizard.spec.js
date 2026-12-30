@@ -93,7 +93,7 @@ test.describe('App Móvil Chofer V2.1 - Flujo Encadenado', () => {
     // Editar firmante con switches
     await expect(page.locator('img.firma-thumb-img').first()).toBeVisible();
     await page.getByLabel('Cambiar firmante').click();
-    await page.getByText('Firmado por Distribuidor u Operador').click();
+    await page.getByText('Firmado por Operador').click();
     await page.getByRole('button', { name: 'Guardar', exact: true }).click();
     expect(mock.getState().calls.firmasPatch).toBe(1);
 

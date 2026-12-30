@@ -72,7 +72,7 @@ function captureGeolocation() {
 function getSignerLabel(f) {
   if (f.Firmado_cliente && f.Firmado_distribuidor) return 'Cliente y Distribuidor / Operador';
   if (f.Firmado_cliente) return 'Firmado por Cliente';
-  if (f.Firmado_distribuidor) return 'Firmado por Distribuidor u Operador';
+  if (f.Firmado_distribuidor) return 'Firmado por Operador';
   return 'Sin firma presente';
 }
 
@@ -734,7 +734,7 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
                 <ToggleSwitch
                   checked={signerChoice.distribuidor}
                   disabled={!hasValidScan || saving || resolvingRemito}
-                  label="Firmado por Distribuidor u Operador"
+                  label="Firmado por Operador"
                   onChange={(val) => setSignerChoice((prev) => ({ ...prev, distribuidor: val }))}
                 />
               </div>
@@ -811,7 +811,7 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
               <ToggleSwitch
                 checked={editSigner.distribuidor}
                 disabled={saving}
-                label="Firmado por Distribuidor u Operador"
+                label="Firmado por Operador"
                 onChange={(val) => setEditSigner((prev) => ({ ...prev, distribuidor: val }))}
               />
             </div>
