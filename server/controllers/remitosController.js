@@ -452,9 +452,6 @@ async function insertFirmaRecord(connection, tables, user, payload) {
   if (!idEtapa || !Number.isInteger(txId) || txId <= 0) {
     return { error: 'Debe especificar Id_etapa y Transaccionid válidos.' };
   }
-  if (!firmadoCliente && !firmadoDistribuidor) {
-    return { error: 'Debe indicar si la imagen contiene la firma del cliente, del distribuidor o ambas.' };
-  }
 
   const rawUrl = payload.Url_imagen || payload.url_imagen || null;
   const rawSpUrl = payload.Sharepoint_url || payload.sharepoint_url || null;
@@ -570,13 +567,6 @@ async function updateFirma(req, res) {
     const body = req.body || {};
     const firmadoCliente = toBoolInt(body.Firmado_cliente ?? body.firmado_cliente);
     const firmadoDistribuidor = toBoolInt(body.Firmado_distribuidor ?? body.firmado_distribuidor);
-
-    if (!firmadoCliente && !firmadoDistribuidor) {
-      return res.status(400).json({
-        ok: false,
-        error: 'Debe mantener seleccionada al menos una firma (cliente o distribuidor).'
-      });
-    }
 
     const hasRemitoUpdate =
       body.Id_transaccion_remito !== undefined || body.Nro_remito !== undefined;

@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import HojaRutaHeader from '../components/HojaRutaHeader';
-import CameraCapture from '../components/CameraCapture';
 import BarcodeScanner from '../components/BarcodeScanner';
 import AlertModal from '../components/AlertModal';
+import ConfirmModal from '../components/ConfirmModal';
+import { compressImage } from '../services/imageCompressor';
 import {
   fetchFirmasEtapa,
   uploadFotoRemito,
@@ -31,7 +32,8 @@ import {
   ScanLine,
   Inbox,
   CheckCircle2,
-  Clock
+  Clock,
+  AlertTriangle
 } from 'lucide-react';
 
 const GEO_TIMEOUT_MS = Math.max(
@@ -59,14 +61,33 @@ function captureGeolocation() {
 }
 
 function getSignerLabel(f) {
-  if (f.Firmado_cliente && f.Firmado_distribuidor) return 'Ambos (Cliente y Distrib.)';
-  if (f.Firmado_cliente) return 'Cliente';
-  if (f.Firmado_distribuidor) return 'Distribuidor';
-  return 'Sin especificar';
+  if (f.Firmado_cliente && f.Firmado_distribuidor) return 'Cliente y Distribuidor / Operador';
+  if (f.Firmado_cliente) return 'Firmado por Cliente';
+  if (f.Firmado_distribuidor) return 'Firmado por Distribuidor u Operador';
+  return 'Sin firma presente';
+}
+
+function ToggleSwitch({ checked, disabled = false, label, onChange }) {
+  return (
+    <label className={`dy-switch-row ${disabled ? 'is-disabled' : ''}`}>
+      <span className="dy-switch-label">{label}</span>
+      <span className="dy-switch-wrap">
+        <input
+          type="checkbox"
+          checked={Boolean(checked)}
+          disabled={disabled}
+          onChange={(e) => onChange(e.target.checked)}
+        />
+        <span className="dy-switch-slider" />
+      </span>
+    </label>
+  );
 }
 
 export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
   const { refreshPendingCount } = useAuth();
+  const cameraInputRef = useRef(null);
+
   const [etapas, setEtapas] = useState([]);
   const [pendingOffline, setPendingOffline] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -74,18 +95,21 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
   const [errorMsg, setErrorMsg] = useState(null);
   const [successMsg, setSuccessMsg] = useState(null);
 
-  // Flujo de captura paso a paso: 1) firmante + remito opcional -> 2) cámara
+  // Flujo mobile-first: 1) abrir scanner directo -> 2) modal Remitos de [cliente] -> 3) cámara nativa directa
   const [captureEtapa, setCaptureEtapa] = useState(null);
-  const [captureStep, setCaptureStep] = useState('signer'); // 'signer' | 'scanner' | 'camera'
+  const [captureStep, setCaptureStep] = useState('scanner'); // 'scanner' | 'form'
   const [signerChoice, setSignerChoice] = useState({ cliente: false, distribuidor: false });
   const [selectedRemito, setSelectedRemito] = useState({ id: '', nro: '' });
+  const [photoSavedForScan, setPhotoSavedForScan] = useState(false);
+  const [missingPhotoWarning, setMissingPhotoWarning] = useState(null);
 
   // Acciones sobre imágenes existentes
   const [lightboxFirma, setLightboxFirma] = useState(null);
   const [editFirma, setEditFirma] = useState(null);
   const [editSigner, setEditSigner] = useState({ cliente: false, distribuidor: false });
   const [confirmDelete, setConfirmDelete] = useState(null);
-  useBodyScrollLock(Boolean(captureEtapa || lightboxFirma || editFirma || confirmDelete));
+
+  useBodyScrollLock(Boolean(captureEtapa || lightboxFirma || editFirma || confirmDelete || missingPhotoWarning));
 
   const loadData = useCallback(async () => {
     if (!hojaRuta?.Transaccionid || !selectedLugar) return;
@@ -135,44 +159,66 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
   const openCaptureModal = (etapa) => {
     setCaptureEtapa(etapa);
     setSignerChoice({ cliente: false, distribuidor: false });
-    const firstRem = etapa.remitos?.[0];
-    setSelectedRemito(
-      firstRem
-        ? { id: String(firstRem.Id_transaccion_remito), nro: firstRem.Numeroremito }
-        : { id: '', nro: '' }
-    );
-    setCaptureStep('signer');
+    setSelectedRemito({ id: '', nro: '' });
+    setPhotoSavedForScan(false);
+    setCaptureStep('scanner');
   };
 
-  const closeCaptureModal = () => {
+  const forceCloseCaptureModal = () => {
     setCaptureEtapa(null);
-    setCaptureStep('signer');
+    setCaptureStep('scanner');
+    setPhotoSavedForScan(false);
+    setMissingPhotoWarning(null);
+  };
+
+  const attemptCloseCaptureModal = () => {
+    if (saving) return;
+    if (selectedRemito.nro && !photoSavedForScan) {
+      setMissingPhotoWarning(`Falta fotografía de Remito ${selectedRemito.nro}`);
+      return;
+    }
+    forceCloseCaptureModal();
   };
 
   const handleBarcodeRemito = async (code) => {
-    setCaptureStep('signer');
+    const clean = String(code || '').trim();
+    setPhotoSavedForScan(false);
+    setCaptureStep('form');
+    if (!clean) return;
+
     try {
       if (navigator.onLine) {
-        const res = await searchRemitoByCode(code);
+        const res = await searchRemitoByCode(clean);
         if (res?.ok && res.remito) {
           setSelectedRemito({
             id: String(res.remito.finne_transaccionID),
-            nro: res.remito.finne_Comprobante || String(code)
+            nro: res.remito.finne_Comprobante || clean
           });
           return;
         }
       }
-      setSelectedRemito({ id: /^\d+$/.test(String(code).trim()) ? String(code).trim() : '', nro: String(code).trim() });
+      setSelectedRemito({ id: /^\d+$/.test(clean) ? clean : '', nro: clean });
     } catch {
-      setSelectedRemito({ id: /^\d+$/.test(String(code).trim()) ? String(code).trim() : '', nro: String(code).trim() });
+      setSelectedRemito({ id: /^\d+$/.test(clean) ? clean : '', nro: clean });
     }
   };
 
-  const handlePhotoCaptured = async (photoData) => {
-    if (!captureEtapa || !photoData?.dataUrl) return;
+  const handleDirectCameraClick = () => {
+    if (!selectedRemito.nro || saving) return;
+    if (cameraInputRef.current) {
+      cameraInputRef.current.value = '';
+      cameraInputRef.current.click();
+    }
+  };
+
+  const handlePhotoFileSelected = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !captureEtapa) return;
+
     try {
       setSaving(true);
       setErrorMsg(null);
+      const compressed = await compressImage(file, { quality: 0.70 });
       const geo = await captureGeolocation();
       const baseRecord = {
         Id_etapa: captureEtapa.Id_etapa,
@@ -193,11 +239,12 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
         await queuePendingControl({
           op_type: 'firma_v2',
           ...baseRecord,
-          pendingPhotoDataUrl: photoData.dataUrl
+          pendingPhotoDataUrl: compressed.dataUrl
         });
         if (refreshPendingCount) await refreshPendingCount();
-        closeCaptureModal();
-        setSuccessMsg('Sin conexión: la foto y los datos quedaron en cola local y se subirán automáticamente a SharePoint.');
+        setPhotoSavedForScan(true);
+        forceCloseCaptureModal();
+        setSuccessMsg('Sin conexión: la foto quedó en cola local y se subirá automáticamente a SharePoint.');
         await loadData();
       };
 
@@ -207,7 +254,7 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
       }
 
       try {
-        const fileObj = dataUrlToFile(photoData.dataUrl, `firma_v2_${captureEtapa.Id_etapa}.jpg`);
+        const fileObj = dataUrlToFile(compressed.dataUrl, `firma_v2_${captureEtapa.Id_etapa}.jpg`);
         const fd = new FormData();
         fd.append('foto', fileObj);
         fd.append('id_etapa', captureEtapa.Id_etapa);
@@ -226,12 +273,9 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
           Nombre_archivo: uploadRes.foto.fileName || null
         });
 
-        closeCaptureModal();
-        setSuccessMsg(
-          geo.lat !== null
-            ? `Remito firmado registrado correctamente (GPS ${geo.lat.toFixed(4)}, ${geo.lng.toFixed(4)}).`
-            : 'Remito firmado registrado correctamente.'
-        );
+        setPhotoSavedForScan(true);
+        forceCloseCaptureModal();
+        setSuccessMsg(`Fotografía de Remito ${selectedRemito.nro} registrada correctamente.`);
         await loadData();
       } catch (err) {
         if (isConnectivityError(err)) {
@@ -241,18 +285,15 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
         throw err;
       }
     } catch (err) {
-      setErrorMsg(err.response?.data?.error || err.message || 'Error al registrar la foto del remito firmado.');
+      setErrorMsg(err.response?.data?.error || err.message || 'Error al registrar la foto del remito.');
     } finally {
       setSaving(false);
+      if (cameraInputRef.current) cameraInputRef.current.value = '';
     }
   };
 
   const handleSaveEditSigner = async () => {
     if (!editFirma) return;
-    if (!editSigner.cliente && !editSigner.distribuidor) {
-      setErrorMsg('Debe quedar seleccionada al menos una firma.');
-      return;
-    }
     try {
       setSaving(true);
       await updateFirmaRemito(editFirma.Id_remito_firmado, {
@@ -282,7 +323,22 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
     }
   };
 
-  const canProceedCamera = signerChoice.cliente || signerChoice.distribuidor;
+  const getMissingRemitosForEtapa = (etapa) => {
+    const offlineHere = pendingOffline.filter((p) => String(p.Id_etapa) === String(etapa.Id_etapa));
+    const coveredIds = new Set();
+    const coveredNros = new Set();
+    for (const f of [...(etapa.firmas || []), ...offlineHere]) {
+      if (f.Id_transaccion_remito) coveredIds.add(Number(f.Id_transaccion_remito));
+      if (f.Nro_remito) coveredNros.add(String(f.Nro_remito).trim().toLowerCase());
+    }
+    return (etapa.remitos || []).filter((r) => {
+      const idOk = coveredIds.has(Number(r.Id_transaccion_remito));
+      const nroOk = r.Numeroremito && coveredNros.has(String(r.Numeroremito).trim().toLowerCase());
+      return !idOk && !nroOk;
+    });
+  };
+
+  const hasValidScan = Boolean(selectedRemito.nro);
 
   return (
     <div className="module-page page-transition">
@@ -290,6 +346,16 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
         hojaRuta={hojaRuta}
         selectedLugar={selectedLugar}
         onChangeLugar={onChangeLugar}
+      />
+
+      {/* Input de cámara oculto para disparar cámara nativa en 1 solo click */}
+      <input
+        ref={cameraInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        style={{ display: 'none' }}
+        onChange={handlePhotoFileSelected}
       />
 
       {errorMsg && (
@@ -329,6 +395,8 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           {etapas.map((etapa) => {
             const offlineHere = pendingOffline.filter((p) => String(p.Id_etapa) === String(etapa.Id_etapa));
+            const missingRemitos = getMissingRemitosForEtapa(etapa);
+
             return (
               <div key={etapa.Id_etapa} className="dev-client-card">
                 <div className="dev-client-header" style={{ cursor: 'default' }}>
@@ -350,8 +418,19 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
                 </div>
 
                 <div className="dev-client-body">
+                  {missingRemitos.length > 0 && (
+                    <div className="firma-missing-list">
+                      {missingRemitos.map((mr) => (
+                        <span key={mr.Id_transaccion_remito} className="firma-missing-pill">
+                          <AlertTriangle size={12} />
+                          Falta fotografía de Remito {mr.Numeroremito}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
                   {etapa.firmas.length === 0 && offlineHere.length === 0 ? (
-                    <p className="dev-empty-products">Todavía no hay fotos de remitos firmados para este cliente.</p>
+                    <p className="dev-empty-products">Todavía no hay fotos de remitos para este cliente.</p>
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                       {offlineHere.map((pf) => (
@@ -391,7 +470,7 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
                               {f.Nro_remito || (f.Id_transaccion_remito ? `Remito #${f.Id_transaccion_remito}` : 'Remito firmado')}
                             </div>
                             <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                              <CheckCircle2 size={12} style={{ color: '#16a34a' }} />
+                              <CheckCircle2 size={12} style={{ color: f.Firmado_cliente || f.Firmado_distribuidor ? '#16a34a' : '#64748b' }} />
                               <span>{getSignerLabel(f)}</span>
                             </div>
                             {f.Latitud !== null && f.Longitud !== null && (
@@ -447,135 +526,111 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
         </div>
       )}
 
-      {/* Modal de Captura V2.0: 1) Firmante + Remito -> 2) Scanner -> 3) Cámara */}
-      {captureEtapa && (
+      {/* Modal 1 (se abre primero): Escanear código de barras del remito */}
+      {captureEtapa && captureStep === 'scanner' && (
         <div className="modal-overlay">
           <div className="modal-card glass" style={{ maxWidth: 460, width: '95%', alignItems: 'stretch', textAlign: 'left' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <h3 style={{ margin: 0, fontSize: '1rem' }}>
-                {captureStep === 'signer'
-                  ? `Quién firmó · ${captureEtapa.Cliente}`
-                  : captureStep === 'scanner'
-                    ? 'Escanear código de barras del remito'
-                    : 'Fotografiar remito firmado'}
-              </h3>
-              <button type="button" className="mode-toggle" onClick={closeCaptureModal}>
+              <h3 style={{ margin: 0, fontSize: '1rem' }}>Escanear código de barras del remito</h3>
+              <button type="button" className="mode-toggle" onClick={() => setCaptureStep('form')}>
+                <X size={18} />
+              </button>
+            </div>
+            <BarcodeScanner
+              onScanSuccess={handleBarcodeRemito}
+              manualButtonLabel="Ingresar número manualmente"
+              manualSubmitLabel="Usar Remito"
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Modal 2: Remitos de [cliente] */}
+      {captureEtapa && captureStep === 'form' && (
+        <div className="modal-overlay">
+          <div className="modal-card glass" style={{ maxWidth: 460, width: '95%', alignItems: 'stretch', textAlign: 'left' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <h3 style={{ margin: 0, fontSize: '1rem' }}>Remitos de {captureEtapa.Cliente}</h3>
+              <button type="button" className="mode-toggle" onClick={attemptCloseCaptureModal}>
                 <X size={18} />
               </button>
             </div>
 
-            {captureStep === 'signer' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-muted)' }}>
-                  Seleccioná qué firma(s) contiene la imagen antes de abrir la cámara:
-                </p>
-
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    className={`dev-type-chip ${signerChoice.cliente && !signerChoice.distribuidor ? 'active' : ''}`}
-                    onClick={() => setSignerChoice({ cliente: true, distribuidor: false })}
-                  >
-                    Firma Cliente
-                  </button>
-                  <button
-                    type="button"
-                    className={`dev-type-chip ${!signerChoice.cliente && signerChoice.distribuidor ? 'active' : ''}`}
-                    onClick={() => setSignerChoice({ cliente: false, distribuidor: true })}
-                  >
-                    Firma Distribuidor
-                  </button>
-                  <button
-                    type="button"
-                    className={`dev-type-chip ${signerChoice.cliente && signerChoice.distribuidor ? 'active' : ''}`}
-                    onClick={() => setSignerChoice({ cliente: true, distribuidor: true })}
-                  >
-                    Ambas firmas
-                  </button>
-                </div>
-
-                <div style={{ borderTop: '1px solid var(--border)', paddingTop: 10 }}>
-                  <label style={{ fontSize: '0.8rem', fontWeight: 700, display: 'block', marginBottom: 6 }}>
-                    Remito asociado (opcional)
-                  </label>
-                  <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-                    <input
-                      type="text"
-                      className="admin-input"
-                      placeholder="Nro. remito (ej. R-0005-00500899)"
-                      value={selectedRemito.nro}
-                      onChange={(e) => setSelectedRemito((prev) => ({ ...prev, nro: e.target.value }))}
-                    />
-                    <button
-                      type="button"
-                      className="dev-scan-btn"
-                      style={{ flexShrink: 0 }}
-                      onClick={() => setCaptureStep('scanner')}
-                    >
-                      <ScanLine size={16} />
-                      <span>Escanear</span>
-                    </button>
-                  </div>
-                  {(captureEtapa.remitos || []).length > 0 && (
-                    <select
-                      className="admin-input"
-                      style={{ width: '100%' }}
-                      value={selectedRemito.id}
-                      onChange={(e) => {
-                        const found = captureEtapa.remitos.find(
-                          (r) => String(r.Id_transaccion_remito) === e.target.value
-                        );
-                        setSelectedRemito(
-                          found ? { id: String(found.Id_transaccion_remito), nro: found.Numeroremito } : { id: '', nro: '' }
-                        );
-                      }}
-                    >
-                      <option value="">Elegir de la etapa...</option>
-                      {captureEtapa.remitos.map((r) => (
-                        <option key={r.Id_transaccion_remito} value={String(r.Id_transaccion_remito)}>
-                          {r.Numeroremito} (ID {r.Id_transaccion_remito})
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  className="admin-btn admin-btn-primary"
-                  disabled={!canProceedCamera || saving}
-                  onClick={() => setCaptureStep('camera')}
-                >
-                  <Camera size={16} />
-                  <span>Continuar a Cámara</span>
-                </button>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div className={`firma-scanned-box ${hasValidScan ? 'has-code' : ''}`}>
+                <span className="firma-scanned-label">Código escaneado</span>
+                <input
+                  type="text"
+                  readOnly
+                  className="firma-scanned-input"
+                  value={hasValidScan ? selectedRemito.nro : 'Sin código escaneado'}
+                  aria-label="Código de remito escaneado"
+                />
               </div>
-            )}
 
-            {captureStep === 'scanner' && (
-              <BarcodeScanner
-                onScanSuccess={handleBarcodeRemito}
-                manualButtonLabel="Ingresar número manualmente"
-                manualSubmitLabel="Usar Remito"
-              />
-            )}
+              <button
+                type="button"
+                className="dev-scan-btn"
+                style={{ width: '100%', justifyContent: 'center' }}
+                disabled={saving}
+                onClick={() => setCaptureStep('scanner')}
+              >
+                <ScanLine size={17} />
+                <span>Volver a Escanear</span>
+              </button>
 
-            {captureStep === 'camera' && (
-              <div>
-                <p style={{ margin: '0 0 8px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                  Se intentará registrar automáticamente tu ubicación GPS al guardar la imagen.
-                </p>
-                <CameraCapture onPhotoCaptured={handlePhotoCaptured} />
-                {saving && (
-                  <p style={{ textAlign: 'center', marginTop: 8, fontWeight: 600 }}>
-                    Subiendo foto a SharePoint...
-                  </p>
+              <div className="firma-switches-group">
+                <ToggleSwitch
+                  checked={signerChoice.cliente}
+                  disabled={!hasValidScan || saving}
+                  label="Firmado por Cliente"
+                  onChange={(val) => setSignerChoice((prev) => ({ ...prev, cliente: val }))}
+                />
+                <ToggleSwitch
+                  checked={signerChoice.distribuidor}
+                  disabled={!hasValidScan || saving}
+                  label="Firmado por Distribuidor u Operador"
+                  onChange={(val) => setSignerChoice((prev) => ({ ...prev, distribuidor: val }))}
+                />
+              </div>
+
+              <button
+                type="button"
+                className="admin-btn admin-btn-primary"
+                style={{ width: '100%', justifyContent: 'center', padding: '12px 14px', fontSize: '0.94rem' }}
+                disabled={!hasValidScan || saving}
+                onClick={handleDirectCameraClick}
+              >
+                {saving ? (
+                  <>
+                    <RefreshCw size={17} className="spin" />
+                    <span>Subiendo a SharePoint...</span>
+                  </>
+                ) : (
+                  <>
+                    <Camera size={17} />
+                    <span>Tomar Fotografía del Remito</span>
+                  </>
                 )}
-              </div>
-            )}
+              </button>
+            </div>
           </div>
         </div>
       )}
+
+      {/* Aviso de fotografía pendiente al intentar cerrar sin adjuntar foto */}
+      <ConfirmModal
+        isOpen={Boolean(missingPhotoWarning)}
+        title="Fotografía pendiente"
+        message={missingPhotoWarning || ''}
+        confirmText="Tomar fotografía"
+        cancelText="Cerrar igual"
+        onConfirm={() => {
+          setMissingPhotoWarning(null);
+          handleDirectCameraClick();
+        }}
+        onCancel={forceCloseCaptureModal}
+      />
 
       {/* Lightbox */}
       {lightboxFirma && (
@@ -600,29 +655,20 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
       {editFirma && (
         <div className="modal-overlay">
           <div className="modal-card glass" style={{ maxWidth: 400, width: '92%', alignItems: 'stretch', textAlign: 'left' }}>
-            <h3 style={{ margin: '0 0 10px', fontSize: '1rem' }}>Cambiar firmante</h3>
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: 14 }}>
-              <button
-                type="button"
-                className={`dev-type-chip ${editSigner.cliente && !editSigner.distribuidor ? 'active' : ''}`}
-                onClick={() => setEditSigner({ cliente: true, distribuidor: false })}
-              >
-                Firma Cliente
-              </button>
-              <button
-                type="button"
-                className={`dev-type-chip ${!editSigner.cliente && editSigner.distribuidor ? 'active' : ''}`}
-                onClick={() => setEditSigner({ cliente: false, distribuidor: true })}
-              >
-                Firma Distribuidor
-              </button>
-              <button
-                type="button"
-                className={`dev-type-chip ${editSigner.cliente && editSigner.distribuidor ? 'active' : ''}`}
-                onClick={() => setEditSigner({ cliente: true, distribuidor: true })}
-              >
-                Ambas firmas
-              </button>
+            <h3 style={{ margin: '0 0 12px', fontSize: '1rem' }}>Cambiar firmante</h3>
+            <div className="firma-switches-group" style={{ marginBottom: 14 }}>
+              <ToggleSwitch
+                checked={editSigner.cliente}
+                disabled={saving}
+                label="Firmado por Cliente"
+                onChange={(val) => setEditSigner((prev) => ({ ...prev, cliente: val }))}
+              />
+              <ToggleSwitch
+                checked={editSigner.distribuidor}
+                disabled={saving}
+                label="Firmado por Distribuidor u Operador"
+                onChange={(val) => setEditSigner((prev) => ({ ...prev, distribuidor: val }))}
+              />
             </div>
             <div className="unsaved-modal-actions">
               <button type="button" className="unsaved-btn-secondary" onClick={() => setEditFirma(null)}>
@@ -637,24 +683,21 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
       )}
 
       {/* Confirmar eliminación */}
-      {confirmDelete && (
-        <div className="modal-overlay">
-          <div className="modal-card glass" style={{ maxWidth: 380, width: '92%' }}>
-            <h3 style={{ margin: '0 0 8px' }}>¿Eliminar imagen?</h3>
-            <p style={{ margin: '0 0 14px', fontSize: '0.88rem', color: 'var(--text-muted)' }}>
-              Se borrará el registro de firma {confirmDelete.Nro_remito || `#${confirmDelete.Id_remito_firmado}`}.
-            </p>
-            <div className="unsaved-modal-actions" style={{ width: '100%' }}>
-              <button type="button" className="unsaved-btn-secondary" onClick={() => setConfirmDelete(null)}>
-                Cancelar
-              </button>
-              <button type="button" className="unsaved-btn-primary" disabled={saving} onClick={handleConfirmDelete}>
-                {saving ? 'Eliminando...' : 'Eliminar'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmModal
+        isOpen={Boolean(confirmDelete)}
+        title="¿Eliminar imagen?"
+        message={
+          confirmDelete
+            ? `Se borrará el registro de firma ${confirmDelete.Nro_remito || `#${confirmDelete.Id_remito_firmado}`}.`
+            : ''
+        }
+        confirmText={saving ? 'Eliminando...' : 'Eliminar'}
+        cancelText="Cancelar"
+        variant="danger"
+        loading={saving}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => !saving && setConfirmDelete(null)}
+      />
     </div>
   );
 }

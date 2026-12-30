@@ -8033,3 +8033,136 @@ body {
     display: inline;
   }
 }
+
+/* ============================================================================
+   FIRMAS V2.1: SWITCHES, CODIGO ESCANEADO SOLO LECTURA Y FALTANTES
+   ============================================================================ */
+.firma-scanned-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-hover);
+}
+
+.firma-scanned-box.has-code {
+  border-color: #16a34a;
+  background: rgba(22, 163, 74, 0.08);
+}
+
+.firma-scanned-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+.firma-scanned-input {
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 1.12rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  width: 100%;
+  outline: none;
+  padding: 0;
+}
+
+.firma-switches-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dy-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  cursor: pointer;
+  user-select: none;
+}
+
+.dy-switch-row.is-disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.dy-switch-label {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.dy-switch-wrap {
+  position: relative;
+  width: 44px;
+  height: 24px;
+  flex-shrink: 0;
+}
+
+.dy-switch-wrap input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+  position: absolute;
+}
+
+.dy-switch-slider {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: #cbd5e1;
+  transition: background 0.18s ease;
+}
+
+.dy-switch-slider::before {
+  content: '';
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  left: 3px;
+  top: 3px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform 0.18s ease;
+}
+
+.dy-switch-wrap input:checked + .dy-switch-slider {
+  background: #16a34a;
+}
+
+.dy-switch-wrap input:checked + .dy-switch-slider::before {
+  transform: translateX(20px);
+}
+
+.firma-missing-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.firma-missing-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: rgba(234, 88, 12, 0.14);
+  color: #c2410c;
+}
+
+.dark-theme .firma-missing-pill {
+  color: #fdba74;
+}
