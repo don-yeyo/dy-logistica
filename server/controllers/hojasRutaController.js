@@ -429,32 +429,28 @@ async function getNovedadesByTransaccion(req, res) {
     let clientesHabituales = [];
     if (cleanLugar) {
       const [habRows] = await pool.query(
-        `SELECT DISTINCT
+        `SELECT
            o.Organizacionid AS id_cliente,
            o.Codigo AS codigo,
            o.Nombre AS nombre,
-           CASE
-             WHEN (
-               (? IS NOT NULL AND (hr.Organizacionid_chofer = ? OR hr.Organizacionid_transportista = ?))
-               OR LOWER(COALESCE(v.EMail, '')) = LOWER(?)
-             ) THEN 1
-             ELSE 0
-           END AS mismo_chofer
+           MAX(
+             CASE
+               WHEN (? IS NOT NULL AND (hr.Organizacionid_chofer = ? OR hr.Organizacionid_transportista = ?))
+               THEN 1 ELSE 0
+             END
+           ) AS mismo_chofer
          FROM HOJA_RUTA_ETAPA e
          INNER JOIN HOJA_DE_RUTA hr ON hr.Transaccionid = e.Transaccionid_hoja_de_ruta
-         LEFT JOIN HOJAS_DE_RUTA_A_ENTREGAR v ON v.Transaccionid = hr.Transaccionid
-         LEFT JOIN HOJA_RUTA_ITEM_REMITO ir ON ir.Id_etapa = e.Id_etapa
-         LEFT JOIN REMITO r ON r.Id_transaccion_remito = ir.Id_transaccion_remito
-         INNER JOIN ORGANIZACION o ON o.Organizacionid = COALESCE(r.Organizacioniddestinatarioremito, e.Organizacionidoperador)
-         WHERE TRIM(e.Direccionentrega) COLLATE utf8mb4_0900_ai_ci = ? COLLATE utf8mb4_0900_ai_ci
+         INNER JOIN ORGANIZACION o ON o.Organizacionid = e.Organizacionidoperador
+         WHERE TRIM(e.Direccionentrega) = ?
            AND hr.Fecha >= DATE_SUB(CURDATE(), INTERVAL ? DAY)
            AND (o.Activo = '1' OR o.Activo = 1 OR o.Activo IS NULL)
+         GROUP BY o.Organizacionid, o.Codigo, o.Nombre
          ORDER BY mismo_chofer DESC, o.Nombre ASC`,
         [
           req.user?.organizacion_id || null,
           req.user?.organizacion_id || null,
           req.user?.organizacion_id || null,
-          req.user?.email || '',
           cleanLugar,
           diasHabituales
         ]
