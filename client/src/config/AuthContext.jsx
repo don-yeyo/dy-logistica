@@ -1,6 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { PublicClientApplication } from '@azure/msal-browser';
-import { createMsalTokenGetter } from '@don-yeyo/security-kit/client';
 import { msalConfig, loginRequest } from './msalConfig';
 import {
   configureAuthTokenGetter,
@@ -11,6 +10,10 @@ import {
   saveNovedadesHojaRuta,
   saveRetornablesHojaRuta
 } from '../services/api';
+import {
+  createSilentRefreshTokenManager,
+  isTokenExpiringSoon
+} from '../services/tokenExpiry';
 import { getPendingControls, clearPendingControls } from '../services/offlineStorage';
 import { syncPendingOfflineQueue } from '../services/offlineSync';
 import { clearAllDrafts } from '../services/draftStorage';
@@ -27,6 +30,11 @@ const ENV_IMPERSONATION_ENABLED =
   import.meta.env.VITE_MOCK_AUTH === 'true';
 const SYSADMIN_IMPERSONATION_ENABLED =
   import.meta.env.VITE_ALLOW_SYSADMIN_IMPERSONATION !== 'false';
+const TOKEN_REFRESH_MARGIN_SECONDS = Math.max(
+  parseInt(import.meta.env.VITE_TOKEN_REFRESH_MARGIN_SECONDS || '300', 10) || 300,
+  60
+);
+const PROACTIVE_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
 const LOCAL_BYPASS_EMAIL =
   import.meta.env.DEV && import.meta.env.MODE !== 'test' && isLocalhostEnv()
     ? String(import.meta.env.VITE_LOCAL_BYPASS_EMAIL || '').trim()
@@ -68,27 +76,49 @@ export function AuthProvider({ children }) {
     Boolean((ENV_IMPERSONATION_ENABLED || SYSADMIN_IMPERSONATION_ENABLED) && localStorage.getItem('dy_impersonated_email'))
   );
   const syncingRef = useRef(false);
-  const latestIdTokenRef = useRef(null);
+  const tokenManagerRef = useRef(null);
+
+  const handleUnauthorizedSession = useCallback(() => {
+    if (LOCAL_BYPASS_EMAIL || ENV_IMPERSONATION_ENABLED || !navigator.onLine) return;
+    tokenManagerRef.current?.clear();
+    tokenManagerRef.current = null;
+    configureAuthTokenGetter(null);
+    localStorage.removeItem('dy_user_email');
+    localStorage.removeItem('dy_user_rol');
+    localStorage.removeItem('dy_real_user_email');
+    localStorage.removeItem('dy_real_user_rol');
+    localStorage.removeItem('dy_impersonated_email');
+    setIsImpersonating(false);
+    setRealUser(null);
+    setUser(null);
+    setError('Tu sesión de Microsoft expiró. Iniciá sesión nuevamente.');
+  }, []);
 
   const registerMsalTokenGetter = useCallback((instance, account, initialIdToken = null) => {
-    if (initialIdToken) {
-      latestIdTokenRef.current = initialIdToken;
-    }
-    const baseGetter = createMsalTokenGetter({
-      instance,
-      accounts: account ? [account] : [],
-      loginRequest,
-      allowDevBypass: false
-    });
-    configureAuthTokenGetter(async () => {
-      const freshToken = await baseGetter();
-      if (freshToken) {
-        latestIdTokenRef.current = freshToken;
-        return freshToken;
+    const manager = createSilentRefreshTokenManager({
+      marginSeconds: TOKEN_REFRESH_MARGIN_SECONDS,
+      initialToken: initialIdToken,
+      acquireSilent: async (forceRefresh) => {
+        const activeAccount =
+          instance.getActiveAccount() || account || instance.getAllAccounts()[0];
+        if (!activeAccount) return null;
+        const tokenResponse = await instance.acquireTokenSilent({
+          ...loginRequest,
+          account: activeAccount,
+          forceRefresh
+        });
+        return tokenResponse?.idToken || null;
       }
-      return latestIdTokenRef.current || null;
     });
-  }, []);
+    tokenManagerRef.current = manager;
+    configureAuthTokenGetter(
+      () => manager.getToken(),
+      {
+        forceRefreshToken: () => manager.getToken({ forceRefresh: true }),
+        onUnauthorized: handleUnauthorizedSession
+      }
+    );
+  }, [handleUnauthorizedSession]);
 
   const isRealSysadmin =
     realUser?.rol === 'sysadmin' || (!isImpersonating && user?.rol === 'sysadmin');
@@ -108,7 +138,7 @@ export function AuthProvider({ children }) {
   }, [canImpersonate]);
 
   useEffect(() => {
-    if (canImpersonate && (Boolean(user) || import.meta.env.DEV || import.meta.env.MODE === 'test')) {
+    if (canImpersonate && (Boolean(user?.email) || import.meta.env.DEV || import.meta.env.MODE === 'test')) {
       refreshAvailableUsers();
     } else if (!canImpersonate) {
       setAvailableUsers([]);
@@ -202,7 +232,7 @@ export function AuthProvider({ children }) {
         return offlineUser;
       } else {
         if (err.response?.status === 401) {
-          latestIdTokenRef.current = null;
+          tokenManagerRef.current?.clear();
         }
         localStorage.removeItem('dy_user_email');
         localStorage.removeItem('dy_user_rol');
@@ -291,11 +321,21 @@ export function AuthProvider({ children }) {
               return;
             }
             try {
-              // Verificar silenciosamente que el token Microsoft siga vigente (sin pedir login de nuevo)
-              const silentResult = await instance.acquireTokenSilent({
+              // Verificar silenciosamente que el token Microsoft siga vigente (forzar refresh si está por vencer)
+              let silentResult = await instance.acquireTokenSilent({
                 ...loginRequest,
                 account
               });
+              if (
+                !silentResult?.idToken ||
+                isTokenExpiringSoon(silentResult.idToken, TOKEN_REFRESH_MARGIN_SECONDS)
+              ) {
+                silentResult = await instance.acquireTokenSilent({
+                  ...loginRequest,
+                  account,
+                  forceRefresh: true
+                });
+              }
               registerMsalTokenGetter(
                 instance,
                 silentResult?.account || account,
@@ -362,6 +402,34 @@ export function AuthProvider({ children }) {
       window.removeEventListener('offline', handleOffline);
     };
   }, [loadUser, refreshPendingCount, triggerSyncOffline, registerMsalTokenGetter]);
+
+  // Renovación silenciosa proactiva en segundo plano (al volver a primer plano o cada 10 min)
+  useEffect(() => {
+    if (LOCAL_BYPASS_EMAIL || ENV_IMPERSONATION_ENABLED || !user?.email) {
+      return undefined;
+    }
+
+    const triggerProactiveRefresh = () => {
+      if (!navigator.onLine) return;
+      tokenManagerRef.current?.getToken().catch(() => {});
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        triggerProactiveRefresh();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('online', triggerProactiveRefresh);
+    const intervalId = window.setInterval(triggerProactiveRefresh, PROACTIVE_REFRESH_INTERVAL_MS);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('online', triggerProactiveRefresh);
+      window.clearInterval(intervalId);
+    };
+  }, [user?.email]);
 
   // Login con Microsoft Entra ID (Popup SSO)
   const loginWithMicrosoft = async () => {
@@ -448,7 +516,8 @@ export function AuthProvider({ children }) {
     setRealUser(null);
     setUser(null);
     setError(null);
-    latestIdTokenRef.current = null;
+    tokenManagerRef.current?.clear();
+    tokenManagerRef.current = null;
     configureAuthTokenGetter(null);
     if (LOCAL_BYPASS_EMAIL) {
       return;

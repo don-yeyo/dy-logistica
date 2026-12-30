@@ -1,3 +1,9 @@
+const rawCacheLocation = String(import.meta.env.VITE_MSAL_CACHE_LOCATION || 'localStorage').trim();
+const MSAL_CACHE_LOCATION =
+  rawCacheLocation === 'sessionStorage' || rawCacheLocation === 'localStorage'
+    ? rawCacheLocation
+    : 'localStorage';
+
 /**
  * Configuración de Microsoft Authentication Library (MSAL) para Entra ID (Azure AD).
  */
@@ -9,7 +15,7 @@ export const msalConfig = {
     postLogoutRedirectUri: window.location.origin
   },
   cache: {
-    cacheLocation: 'sessionStorage',
+    cacheLocation: MSAL_CACHE_LOCATION,
     storeAuthStateInCookie: false
   }
 };

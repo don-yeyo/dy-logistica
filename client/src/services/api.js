@@ -22,17 +22,25 @@ export function resolveApiAssetUrl(assetUrl) {
 }
 
 let ejectBearerInterceptor = null;
+let forceRefreshTokenFn = null;
+let onUnauthorizedFn = null;
 
 /**
- * Conecta el proveedor de Bearer token JWT (MSAL acquireTokenSilent) a Axios.
+ * Conecta el proveedor de Bearer token JWT (MSAL acquireTokenSilent) a Axios,
+ * con soporte opcional para renovación forzada y reintento único ante 401.
  */
-export function configureAuthTokenGetter(getTokenFn) {
+export function configureAuthTokenGetter(getTokenFn, options = {}) {
   if (typeof ejectBearerInterceptor === 'function') {
     ejectBearerInterceptor();
     ejectBearerInterceptor = null;
   }
   if (typeof getTokenFn === 'function') {
     ejectBearerInterceptor = attachBearerInterceptor(api, getTokenFn);
+    forceRefreshTokenFn = typeof options.forceRefreshToken === 'function' ? options.forceRefreshToken : null;
+    onUnauthorizedFn = typeof options.onUnauthorized === 'function' ? options.onUnauthorized : null;
+  } else {
+    forceRefreshTokenFn = null;
+    onUnauthorizedFn = null;
   }
 }
 
@@ -57,9 +65,27 @@ api.interceptors.request.use(
 
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
+  async (error) => {
+    const originalRequest = error?.config;
     if (error.response && error.response.status === 401) {
-      console.warn('[API] Sesión no identificada o credenciales rechazadas.');
+      if (originalRequest && !originalRequest._retriedAuth && typeof forceRefreshTokenFn === 'function') {
+        originalRequest._retriedAuth = true;
+        try {
+          const refreshedToken = await forceRefreshTokenFn();
+          if (refreshedToken) {
+            originalRequest.headers = originalRequest.headers || {};
+            originalRequest.headers.Authorization = `Bearer ${refreshedToken}`;
+            return api(originalRequest);
+          }
+        } catch (refreshErr) {
+          console.warn('[API] Falló la renovación silenciosa del token:', refreshErr?.message || refreshErr);
+        }
+        if (navigator.onLine && typeof onUnauthorizedFn === 'function') {
+          onUnauthorizedFn(error);
+        }
+      } else {
+        console.warn('[API] Sesión no identificada o credenciales rechazadas.');
+      }
     }
     return Promise.reject(error);
   }
