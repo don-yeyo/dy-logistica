@@ -36,6 +36,7 @@ describe('EmailService & SugerenciasController', () => {
     process.env.SMTP_USER = 'fallback@donyeyo.com.ar';
     process.env.SMTP_PASS = 'secret2';
     process.env.EMAIL_TEST_MODE = 'false';
+    process.env.ALLOW_DEV_MOCK_AUTH = 'false';
     process.env.EMAIL_LOGO_URL = 'https://donyeyo.com.ar/logo.png';
     emailService.internalTransporter = null;
     emailService.fallbackTransporter = null;
@@ -355,5 +356,85 @@ describe('EmailService & SugerenciasController', () => {
       clientesInformes: [{ Id_cliente: 7, novedades: [{ Productoid: 1, codigo_motivo_dif: 2, Cantidad: -1 }], firmas: [{ Firmado_cliente: true }] }]
     });
     expect(rTest.simulatedTest).toBe(true);
+  });
+
+  test('ALLOW_DEV_MOCK_AUTH=true bloquea envíos a clientes y remite solo a BCC', async () => {
+    process.env.ALLOW_DEV_MOCK_AUTH = 'true';
+    process.env.EMAIL_TEST_MODE = 'false';
+    process.env.INFORME_EMAIL_BCC = '';
+    process.env.DEVOLUCIONES_EMAIL_BCC = '';
+    emailService.internalTransporter = { sendMail: mockPrimarySendMail };
+    emailService.fallbackTransporter = null;
+
+    // Sin BCC -> se omite envío sin tocar al cliente
+    const skipInf = await emailService.sendInformeCierreEmail({
+      hojaRuta: { Transaccionid: 1, Hoja_de_ruta: '25952' },
+      lugar: 'L1',
+      destinatario: { nombre: 'Cliente Real', email: 'real@cliente.com' },
+      bcc: '',
+      clientesInformes: []
+    });
+    expect(skipInf).toEqual(expect.objectContaining({
+      sent: false,
+      skipped: true,
+      reason: 'DEV_MOCK_SIN_BCC',
+      suppressedClientEmails: true,
+      to: []
+    }));
+
+    const skipDev = await emailService.sendDevolucionComprobanteEmail({
+      hojaRuta: { Transaccionid: 1, Hoja_de_ruta: '25952' },
+      cliente: { nombre: 'Cliente Real', email: 'real@cliente.com' },
+      productos: [],
+      bcc: ''
+    });
+    expect(skipDev).toEqual(expect.objectContaining({
+      sent: false,
+      skipped: true,
+      reason: 'DEV_MOCK_SIN_BCC',
+      suppressedClientEmails: true,
+      to: []
+    }));
+
+    // Con BCC -> envía solo a BCC, nunca al cliente real, con banner y prefijo [PRUEBA BCC]
+    mockPrimarySendMail.mockResolvedValueOnce({ messageId: 'dev-bcc-1' });
+    const okInf = await emailService.sendInformeCierreEmail({
+      hojaRuta: { Transaccionid: 1, Hoja_de_ruta: '25952' },
+      lugar: 'L1',
+      destinatario: { nombre: 'Cliente Real', email: 'real@cliente.com' },
+      bcc: 'bcc1@donyeyo.com.ar, bcc2@donyeyo.com.ar',
+      clientesInformes: [{ Id_cliente: 1, Cliente: 'C1', retornables: {}, novedades: [], firmas: [] }]
+    });
+    expect(okInf).toEqual(expect.objectContaining({
+      sent: true,
+      suppressedClientEmails: true,
+      to: [],
+      bcc: ['bcc1@donyeyo.com.ar', 'bcc2@donyeyo.com.ar']
+    }));
+    const infMail = mockPrimarySendMail.mock.calls[0][0];
+    expect(infMail.to).toBe('bcc1@donyeyo.com.ar, bcc2@donyeyo.com.ar');
+    expect(infMail.bcc).toBeUndefined();
+    expect(infMail.subject).toContain('[PRUEBA BCC]');
+    expect(infMail.html).toContain('ALLOW_DEV_MOCK_AUTH=true');
+    expect(infMail.html).toContain('real@cliente.com');
+
+    mockPrimarySendMail.mockResolvedValueOnce({ messageId: 'dev-bcc-2' });
+    const okDev = await emailService.sendDevolucionComprobanteEmail({
+      hojaRuta: { Transaccionid: 1, Hoja_de_ruta: '25952' },
+      cliente: { nombre: 'Cliente Real', email: 'real@cliente.com' },
+      productos: [{ Producto: 'Pan', Cantidad: 1 }],
+      bcc: 'bcc@donyeyo.com.ar'
+    });
+    expect(okDev).toEqual(expect.objectContaining({
+      sent: true,
+      suppressedClientEmails: true,
+      to: [],
+      bcc: ['bcc@donyeyo.com.ar']
+    }));
+    const devMail = mockPrimarySendMail.mock.calls[1][0];
+    expect(devMail.to).toBe('bcc@donyeyo.com.ar');
+    expect(devMail.bcc).toBeUndefined();
+    expect(devMail.subject).toContain('[PRUEBA BCC]');
+    expect(devMail.html).toContain('real@cliente.com');
   });
 });

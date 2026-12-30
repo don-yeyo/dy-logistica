@@ -95,7 +95,7 @@ Script SQL de referencia: [`docs/v2_schema.sql`](docs/v2_schema.sql).
 | `CAJONES_TIPO_ENTREGA` / `CAJONES_TIPO_DEVOLUCION` | `1` / `2` |
 | `NODE_ENV=production`, `CORS_ALLOWED_ORIGINS` | Orígenes CORS permitidos separados por coma (sin `*`) |
 | `ALLOWED_EMAIL_DOMAIN` | `donyeyo.com.ar` — dominio corporativo permitido para tokens Entra ID |
-| `ALLOW_DEV_MOCK_AUTH` | `false` en producción (`true` solo en desarrollo local) |
+| `ALLOW_DEV_MOCK_AUTH` | `false` en producción (`true` solo en desarrollo local; además bloquea correos a clientes externos y los remite únicamente a BCC) |
 | `ALLOW_SYSADMIN_IMPERSONATION` | `true` durante testing para permitir simulación server-side solo a `sysadmin` verificado por Entra ID |
 | `DB_SSL_PROFILE` | `Amazon RDS` — perfil TLS oficial para AWS RDS MySQL (sin `rejectUnauthorized: false`) |
 | `SMTP_TLS_REJECT_UNAUTHORIZED` | `1` — verificación TLS estricta en SMTP (siempre estricta en producción) |

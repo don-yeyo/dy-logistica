@@ -12,6 +12,10 @@ function cleanEnv(val, fallback = '') {
   return String(val ?? fallback).replace(/^"+|"+$/g, '').trim();
 }
 
+function isDevMockAuthEnabled() {
+  return cleanEnv(process.env.ALLOW_DEV_MOCK_AUTH).toLowerCase() === 'true';
+}
+
 function escapeHtml(value = '') {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -246,8 +250,20 @@ class EmailService {
     const testMode =
       cleanEnv(process.env.EMAIL_TEST_MODE).toLowerCase() === 'true' ||
       cleanEnv(process.env.EMAIL_TEST_MODE) === '1';
+    const devMockOnlyBcc = isDevMockAuthEnabled();
 
-    if (clientEmails.length === 0 && !testMode) {
+    if (devMockOnlyBcc) {
+      if (bccList.length === 0 && !testMode) {
+        return {
+          sent: false,
+          skipped: true,
+          reason: 'DEV_MOCK_SIN_BCC',
+          suppressedClientEmails: true,
+          to: [],
+          bcc: []
+        };
+      }
+    } else if (clientEmails.length === 0 && !testMode) {
       return {
         sent: false,
         skipped: true,
@@ -287,10 +303,19 @@ class EmailService {
       `Hoja de Ruta #${nroHr}`
     );
 
+    const devMockBanner = devMockOnlyBcc
+      ? `
+        <div style="background:#fef3c7; border:2px dashed #f59e0b; color:#92400e; padding:12px 14px; margin-bottom:16px; border-radius:8px; font-family:'Segoe UI', Tahoma, sans-serif; font-size:0.86rem; line-height:1.45;">
+          <strong>MODO PRUEBAS (ALLOW_DEV_MOCK_AUTH=true):</strong> envío bloqueado a clientes externos (Destinatario original: ${escapeHtml(clientEmails.join(', ') || 'sin email')}). Remitido únicamente a copias ocultas (BCC).
+        </div>
+      `
+      : '';
+
     const html = `
       <div style="font-family:'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width:660px; margin:auto; background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; overflow:hidden;">
         ${headerHtml}
         <div style="padding:22px 24px; color:#1e293b; line-height:1.5;">
+          ${devMockBanner}
           <p style="margin-top:0;">Estimado/a <strong>${escapeHtml(clienteNombre)}</strong>, le enviamos la constancia digital de la devolución registrada por nuestro transporte:</p>
 
           <div style="background:#f1f5f9; padding:14px 16px; border-radius:8px; margin:14px 0; font-size:0.9rem;">
@@ -322,15 +347,20 @@ class EmailService {
       </div>
     `;
 
-    const toHeader =
-      clientEmails.length > 0
+    const toHeader = devMockOnlyBcc
+      ? (bccList.length > 0 ? bccList.join(', ') : `sin-email@cliente.local (Cliente suprimido en modo dev: ${clienteNombre})`)
+      : (clientEmails.length > 0
         ? clientEmails.join(', ')
-        : `sin-email@cliente.local (Cliente sin email en ERP: ${clienteNombre})`;
+        : `sin-email@cliente.local (Cliente sin email en ERP: ${clienteNombre})`);
+    const bccHeader = devMockOnlyBcc
+      ? undefined
+      : (bccList.length > 0 ? bccList.join(', ') : undefined);
+    const subjectPrefix = devMockOnlyBcc && !testMode ? '[PRUEBA BCC] ' : '';
 
     const { info, simulatedTest } = await this.sendMail({
       to: toHeader,
-      bcc: bccList.length > 0 ? bccList.join(', ') : undefined,
-      subject: `Comprobante de Devolución - Don Yeyo (HR #${nroHr} · ${clienteNombre})`,
+      bcc: bccHeader,
+      subject: `${subjectPrefix}Comprobante de Devolución - Don Yeyo (HR #${nroHr} · ${clienteNombre})`,
       html
     });
 
@@ -338,8 +368,9 @@ class EmailService {
       sent: true,
       skipped: false,
       simulatedTest,
+      ...(devMockOnlyBcc ? { suppressedClientEmails: true } : {}),
       messageId: info?.messageId || null,
-      to: clientEmails,
+      to: devMockOnlyBcc ? [] : clientEmails,
       bcc: bccList
     };
   }
@@ -359,8 +390,20 @@ class EmailService {
     const testMode =
       cleanEnv(process.env.EMAIL_TEST_MODE).toLowerCase() === 'true' ||
       cleanEnv(process.env.EMAIL_TEST_MODE) === '1';
+    const devMockOnlyBcc = isDevMockAuthEnabled();
 
-    if (destEmails.length === 0 && bccList.length === 0 && !testMode) {
+    if (devMockOnlyBcc) {
+      if (bccList.length === 0 && !testMode) {
+        return {
+          sent: false,
+          skipped: true,
+          reason: 'DEV_MOCK_SIN_BCC',
+          suppressedClientEmails: true,
+          to: [],
+          bcc: []
+        };
+      }
+    } else if (destEmails.length === 0 && bccList.length === 0 && !testMode) {
       return {
         sent: false,
         skipped: true,
@@ -456,10 +499,19 @@ class EmailService {
       `Hoja de Ruta #${nroHr} · ${lugarText}`
     );
 
+    const devMockBanner = devMockOnlyBcc
+      ? `
+        <div style="background:#fef3c7; border:2px dashed #f59e0b; color:#92400e; padding:12px 14px; margin-bottom:16px; border-radius:8px; font-family:'Segoe UI', Tahoma, sans-serif; font-size:0.86rem; line-height:1.45;">
+          <strong>MODO PRUEBAS (ALLOW_DEV_MOCK_AUTH=true):</strong> envío bloqueado a clientes externos (Destinatario original: ${escapeHtml(destEmails.join(', ') || 'sin email')}). Remitido únicamente a copias ocultas (BCC).
+        </div>
+      `
+      : '';
+
     const html = `
       <div style="font-family:'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width:680px; margin:auto; background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; overflow:hidden;">
         ${headerHtml}
         <div style="padding:22px 24px; color:#1e293b; line-height:1.5;">
+          ${devMockBanner}
           ${correctionBanner}
           <p style="margin-top:0;">Se confirma el cierre del informe de entrega para <strong>${escapeHtml(destNombre)}</strong>:</p>
           <div style="background:#f8fafc; padding:12px 14px; border-radius:8px; margin-bottom:14px; font-size:0.88rem; border:1px solid #e2e8f0;">
@@ -477,9 +529,13 @@ class EmailService {
       </div>
     `;
 
-    const subjectPrefix = esCorreccion ? '[CORRECCIÓN] ' : '';
-    const toHeader = destEmails.length > 0 ? destEmails.join(', ') : bccList.join(', ');
-    const bccHeader = destEmails.length > 0 && bccList.length > 0 ? bccList.join(', ') : undefined;
+    const subjectPrefix = `${devMockOnlyBcc && !testMode ? '[PRUEBA BCC] ' : ''}${esCorreccion ? '[CORRECCIÓN] ' : ''}`;
+    const toHeader = devMockOnlyBcc
+      ? (bccList.length > 0 ? bccList.join(', ') : `sin-email@cliente.local (Destinatario suprimido en modo dev: ${destNombre})`)
+      : (destEmails.length > 0 ? destEmails.join(', ') : bccList.join(', '));
+    const bccHeader = devMockOnlyBcc
+      ? undefined
+      : (destEmails.length > 0 && bccList.length > 0 ? bccList.join(', ') : undefined);
 
     const { info, simulatedTest } = await this.sendMail({
       to: toHeader,
@@ -492,9 +548,10 @@ class EmailService {
       sent: true,
       skipped: false,
       simulatedTest,
+      ...(devMockOnlyBcc ? { suppressedClientEmails: true } : {}),
       sinEmailResponsable: destEmails.length === 0,
       messageId: info?.messageId || null,
-      to: destEmails,
+      to: devMockOnlyBcc ? [] : destEmails,
       bcc: bccList
     };
   }
