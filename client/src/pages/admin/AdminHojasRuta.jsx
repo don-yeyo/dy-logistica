@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { fetchAdminHojasRuta, fetchAdminHojaRutaDetalle } from '../../services/api';
+import { fetchAdminHojasRuta, fetchAdminHojaRutaDetalle, resolveApiAssetUrl } from '../../services/api';
 import AdminPagination from './AdminPagination';
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import { Search, Eye, X, Truck, RotateCcw, Package, FileSignature, MapPin } from 'lucide-react';
@@ -343,10 +343,10 @@ export default function AdminHojasRuta({ initialTransaccionId, onClearInitialTra
                               <tr key={f.Id_remito_firmado}>
                                 <td data-label="Foto">
                                   <img
-                                    src={f.imagen_preview_url}
+                                    src={resolveApiAssetUrl(f.imagen_preview_url)}
                                     alt={`Firma ${f.Nro_remito || f.Id_remito_firmado}`}
                                     style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 8, cursor: 'pointer' }}
-                                    onClick={() => setLightboxUrl(f.imagen_preview_url)}
+                                    onClick={() => setLightboxUrl(resolveApiAssetUrl(f.imagen_preview_url))}
                                   />
                                 </td>
                                 <td data-label="Lugar / Cliente">

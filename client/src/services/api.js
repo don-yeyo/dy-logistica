@@ -1,5 +1,8 @@
 import axios from 'axios';
 import { attachBearerInterceptor } from '@don-yeyo/security-kit/client';
+import { resolveApiAssetUrlWithBase } from './urlResolver';
+
+const API_BASE_URL = import.meta.env.VITE_API_URL || '/api';
 
 const API_TIMEOUT_MS = Math.max(
   parseInt(import.meta.env.VITE_API_TIMEOUT_MS || '30000', 10) || 30000,
@@ -7,9 +10,16 @@ const API_TIMEOUT_MS = Math.max(
 );
 
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || '/api',
+  baseURL: API_BASE_URL,
   timeout: API_TIMEOUT_MS
 });
+
+/**
+ * Resuelve URLs relativas de assets API (/api/..., /uploads/...) contra VITE_API_URL.
+ */
+export function resolveApiAssetUrl(assetUrl) {
+  return resolveApiAssetUrlWithBase(assetUrl, API_BASE_URL);
+}
 
 let ejectBearerInterceptor = null;
 

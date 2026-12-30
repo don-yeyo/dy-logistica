@@ -11,7 +11,8 @@ import {
   updateFirmaRemito,
   deleteFirmaRemito,
   searchRemitoByCode,
-  reabrirClienteInforme
+  reabrirClienteInforme,
+  resolveApiAssetUrl
 } from '../services/api';
 import {
   cacheFirmasEtapa,
@@ -541,7 +542,7 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
                       {etapa.firmas.map((f) => (
                         <div key={f.Id_remito_firmado} className="dev-product-card" style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
                           <img
-                            src={f.imagen_preview_url}
+                            src={resolveApiAssetUrl(f.imagen_preview_url)}
                             alt={`Remito ${f.Nro_remito || f.Id_remito_firmado}`}
                             className="firma-thumb-img"
                             style={{ width: 68, height: 68, objectFit: 'cover', borderRadius: 8, cursor: 'pointer', flexShrink: 0 }}
@@ -725,7 +726,7 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
               </button>
             </div>
             <img
-              src={lightboxFirma.imagen_preview_url}
+              src={resolveApiAssetUrl(lightboxFirma.imagen_preview_url)}
               alt="Remito firmado"
               style={{ width: '100%', maxHeight: '72vh', objectFit: 'contain', borderRadius: 8 }}
             />

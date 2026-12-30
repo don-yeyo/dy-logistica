@@ -111,7 +111,8 @@ Script SQL de referencia: [`docs/v2_schema.sql`](docs/v2_schema.sql).
 ### Frontend (`client/.env`) — plantillas en [`client/.env.template`](client/.env.template)
 | Variable | Ejemplo / Descripción |
 | :--- | :--- |
-| `VITE_API_URL` | `/api` |
+| `VITE_API_URL` | `/api` *(en desarrollo, si apunta a un puerto distinto ej. `http://localhost:5002/api`, tanto las imágenes firmadas de remitos como el proxy de Vite resuelven automáticamente ese origen)* |
+| `VITE_DEV_PROXY_TARGET` | *(Opcional)* target explícito para el proxy de Vite (`/api` y `/uploads`) en desarrollo; si se omite se deduce de `VITE_API_URL` (fallback `http://localhost:5000`) |
 | `VITE_AZURE_AD_CLIENT_ID`, `VITE_AZURE_AD_TENANT_ID`, `VITE_AZURE_AD_REDIRECT_URI` | SSO Entra ID (`https://dy-logistica2.netlify.app` en producción V2) |
 | `VITE_MOCK_AUTH`, `VITE_ENABLE_USER_IMPERSONATION` | `false` en producción |
 | `VITE_LOCAL_BYPASS_EMAIL` | *(Opcional)* email de bypass directo solo en `localhost` en modo desarrollo (`vite dev`); ignorado en producción y en tests E2E |
