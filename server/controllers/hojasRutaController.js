@@ -8,7 +8,15 @@ const finnegansService = require('../services/finnegansService');
 
 const NON_NEGATIVE_INT_REGEX = /^\d+$/;
 const POSITIVE_INT_REGEX = /^[1-9]\d*$/;
+const NON_ZERO_INT_REGEX = /^-?[1-9]\d*$/;
+const DATE_ISO_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const VALID_NOVEDAD_TIPOS = ['ENTREGA_ACTUAL', 'DEVOLUCION_ANTERIOR', 'ENTREGA', 'DEVOLUCION'];
+
+function isValidIsoDate(val) {
+  if (!DATE_ISO_REGEX.test(String(val || '').trim())) return false;
+  const d = new Date(`${val}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === val;
+}
 
 function parseNonNegativeIntEnv(value, fallback) {
   const parsed = parseInt(value, 10);
@@ -29,6 +37,7 @@ async function findHojaRutaHeader(transaccionId, user) {
     return null;
   }
 
+  const tables = getV2Tables();
   const baseSelect = `
     SELECT
       v.Transaccionid,
@@ -41,10 +50,12 @@ async function findHojaRutaHeader(transaccionId, user) {
       v.Patente_camion,
       v.Patente_acoplado,
       hr.Organizacionid_chofer,
-      hr.Organizacionid_transportista
+      hr.Organizacionid_transportista,
+      COALESCE(hrc.estado, 'PENDIENTE') AS estado_cierre
     FROM HOJAS_DE_RUTA_A_ENTREGAR v
     LEFT JOIN HOJA_DE_RUTA hr ON hr.Transaccionid = v.Transaccionid
     LEFT JOIN ORGANIZACION tr ON tr.Organizacionid = hr.Organizacionid_transportista
+    LEFT JOIN \`${tables.HOJA_RUTA_CIERRE}\` hrc ON hrc.Transaccionid = v.Transaccionid
   `;
 
   if (user.organizacion_id) {
@@ -87,6 +98,8 @@ async function getHojasDeRuta(req, res) {
     const diasAdelante = parseNonNegativeIntEnv(process.env.HOJAS_RUTA_DIAS_ADELANTE, 1);
     const dateWindowClause =
       'DATE(v.Fecha) BETWEEN DATE_SUB(CURDATE(), INTERVAL ? DAY) AND DATE_ADD(CURDATE(), INTERVAL ? DAY)';
+    const tables = getV2Tables();
+    const pendingClause = "COALESCE(hrc.estado, 'PENDIENTE') <> 'CERRADA'";
 
     const baseSelect = `
       SELECT
@@ -98,10 +111,12 @@ async function getHojasDeRuta(req, res) {
         v.Patente_acoplado,
         COALESCE(NULLIF(TRIM(tr.Nombre), ''), NULLIF(TRIM(v.Chofer), ''), 'Transporte No Informado') AS Transporte,
         v.Transaccionid,
-        v.EMail
+        v.EMail,
+        COALESCE(hrc.estado, 'PENDIENTE') AS estado_cierre
       FROM HOJAS_DE_RUTA_A_ENTREGAR v
       LEFT JOIN HOJA_DE_RUTA hr ON hr.Transaccionid = v.Transaccionid
       LEFT JOIN ORGANIZACION tr ON tr.Organizacionid = hr.Organizacionid_transportista
+      LEFT JOIN \`${tables.HOJA_RUTA_CIERRE}\` hrc ON hrc.Transaccionid = v.Transaccionid
     `;
 
     let rows = [];
@@ -112,6 +127,7 @@ async function getHojasDeRuta(req, res) {
         `${baseSelect}
          WHERE (LOWER(v.EMail) = LOWER(?) OR hr.Organizacionid_chofer = ? OR hr.Organizacionid_transportista = ?)
            AND ${dateWindowClause}
+           AND ${pendingClause}
          ORDER BY v.Fecha DESC, v.Transaccionid DESC
          LIMIT ?`,
         [user.email, user.organizacion_id, user.organizacion_id, diasAtras, diasAdelante, limit]
@@ -122,6 +138,7 @@ async function getHojasDeRuta(req, res) {
         `${baseSelect}
          WHERE LOWER(v.EMail) = LOWER(?)
            AND ${dateWindowClause}
+           AND ${pendingClause}
          ORDER BY v.Fecha DESC, v.Transaccionid DESC
          LIMIT ?`,
         [user.email, diasAtras, diasAdelante, limit]
@@ -132,6 +149,7 @@ async function getHojasDeRuta(req, res) {
         const [fallbackRows] = await pool.query(
           `${baseSelect}
            WHERE ${dateWindowClause}
+             AND ${pendingClause}
            ORDER BY v.Fecha DESC, v.Transaccionid DESC
            LIMIT ?`,
           [diasAtras, diasAdelante, limit]
@@ -286,6 +304,7 @@ async function queryNovedadesData(transaccionId, lugar = '') {
        COALESCE(vm.descripcion, TRIM(md.Descripcion)) AS Motivo_diferencia,
        COALESCE(NULLIF(TRIM(md.TipoNovedad), ''), vm.tipo_novedad, 'ENTREGA o DEVOLUCION') AS tipo_novedad,
        n.Tipo,
+       DATE_FORMAT(n.fecha_vencimiento, '%Y-%m-%d') AS fecha_vencimiento,
        n.usuario_email,
        n.updated_at
      FROM \`${tables.HOJA_RUTA_NOVEDADES}\` n
@@ -321,6 +340,8 @@ async function queryNovedadesData(transaccionId, lugar = '') {
        cl.Codigo AS Codigo_Cliente,
        cl.Nombre AS Cliente,
        ir.Productoid,
+       p.Codigo AS Codigo_Producto,
+       TRIM(COALESCE(p.Codigomtx, '')) AS Codigomtx,
        p.Nombre AS Producto,
        ir.Cantidad
      FROM HOJA_RUTA_ITEM_REMITO ir
@@ -403,26 +424,67 @@ async function getNovedadesByTransaccion(req, res) {
        ORDER BY Nombre ASC`
     );
 
-    const [clientes] = await pool.query(
-      `SELECT
-         Organizacionid AS id_cliente,
-         Codigo AS codigo,
-         Nombre AS nombre
-       FROM ORGANIZACION
-       WHERE Activo = '1' OR Activo = 1 OR Activo IS NULL
-       ORDER BY Nombre ASC`
-    );
+    const diasHabituales = parseNonNegativeIntEnv(process.env.CLIENTES_HABITUALES_DIAS_ATRAS, 180);
+    let clientesHabituales = [];
+    if (cleanLugar) {
+      const [habRows] = await pool.query(
+        `SELECT DISTINCT
+           o.Organizacionid AS id_cliente,
+           o.Codigo AS codigo,
+           o.Nombre AS nombre,
+           CASE
+             WHEN (
+               (? IS NOT NULL AND (hr.Organizacionid_chofer = ? OR hr.Organizacionid_transportista = ?))
+               OR LOWER(COALESCE(v.EMail, '')) = LOWER(?)
+             ) THEN 1
+             ELSE 0
+           END AS mismo_chofer
+         FROM HOJA_RUTA_ETAPA e
+         INNER JOIN HOJA_DE_RUTA hr ON hr.Transaccionid = e.Transaccionid_hoja_de_ruta
+         LEFT JOIN HOJAS_DE_RUTA_A_ENTREGAR v ON v.Transaccionid = hr.Transaccionid
+         LEFT JOIN HOJA_RUTA_ITEM_REMITO ir ON ir.Id_etapa = e.Id_etapa
+         LEFT JOIN REMITO r ON r.Id_transaccion_remito = ir.Id_transaccion_remito
+         INNER JOIN ORGANIZACION o ON o.Organizacionid = COALESCE(r.Organizacioniddestinatarioremito, e.Organizacionidoperador)
+         WHERE TRIM(e.Direccionentrega) COLLATE utf8mb4_0900_ai_ci = ? COLLATE utf8mb4_0900_ai_ci
+           AND hr.Fecha >= DATE_SUB(CURDATE(), INTERVAL ? DAY)
+           AND (o.Activo = '1' OR o.Activo = 1 OR o.Activo IS NULL)
+         ORDER BY mismo_chofer DESC, o.Nombre ASC`,
+        [
+          req.user?.organizacion_id || null,
+          req.user?.organizacion_id || null,
+          req.user?.organizacion_id || null,
+          req.user?.email || '',
+          cleanLugar,
+          diasHabituales
+        ]
+      );
+      const seenCli = new Set();
+      clientesHabituales = (habRows || []).filter((c) => {
+        const id = Number(c.id_cliente);
+        if (!id || seenCli.has(id)) return false;
+        seenCli.add(id);
+        return true;
+      }).map(({ id_cliente, codigo, nombre }) => ({ id_cliente, codigo, nombre }));
+    }
 
     const [motivos] = await pool.query(
       `SELECT
          vm.codigo AS codigo,
          vm.descripcion AS descripcion,
-         COALESCE(NULLIF(TRIM(md.TipoNovedad), ''), vm.tipo_novedad, 'ENTREGA o DEVOLUCION') AS tipo_novedad
+         UPPER(COALESCE(NULLIF(TRIM(md.TipoNovedad), ''), vm.tipo_novedad, '')) AS tipo_novedad
        FROM \`${tables.MOTIVOS_NOVEDADES}\` vm
        LEFT JOIN MOTIVO_DIFERENCIA md ON CAST(TRIM(md.Codigo) AS UNSIGNED) = vm.codigo
        WHERE vm.activo = 1
-         AND UPPER(COALESCE(NULLIF(TRIM(md.TipoNovedad), ''), vm.tipo_novedad, 'ENTREGA o DEVOLUCION')) <> 'NO APLICA'
-       ORDER BY vm.descripcion ASC`
+         AND UPPER(COALESCE(NULLIF(TRIM(md.TipoNovedad), ''), vm.tipo_novedad, '')) IN ('ENTREGA', 'DEVOLUCION')
+       ORDER BY FIELD(UPPER(COALESCE(NULLIF(TRIM(md.TipoNovedad), ''), vm.tipo_novedad, '')), 'ENTREGA', 'DEVOLUCION') ASC, vm.descripcion ASC`
+    );
+
+    const [infRows] = await pool.query(
+      `SELECT Id_cliente, estado, cantidad_cierres, cerrado_at, reabierto_at, email_enviado_at
+       FROM \`${tables.INFORMES_CLIENTE}\`
+       WHERE Transaccionid = ?
+         ${cleanLugar ? 'AND TRIM(Lugar_de_Entrega) COLLATE utf8mb4_0900_ai_ci = ? COLLATE utf8mb4_0900_ai_ci' : ''}`,
+      cleanLugar ? [hojaRuta.Transaccionid, cleanLugar] : [hojaRuta.Transaccionid]
     );
 
     return res.json({
@@ -430,9 +492,10 @@ async function getNovedadesByTransaccion(req, res) {
       hoja_ruta: hojaRuta,
       lugar: cleanLugar || null,
       ...data,
+      informes_clientes: infRows || [],
       catalogos: {
         productos: productos || [],
-        clientes: clientes || [],
+        clientes: clientesHabituales,
         motivos: motivos || []
       }
     });
@@ -488,6 +551,7 @@ async function guardarNovedades(req, res) {
       `SELECT
          COALESCE(ir.Operacionitemid_remito, ir.Hojarutaitemid) AS Operacionitemid_remito,
          ir.Id_etapa,
+         TRIM(e.Direccionentrega) AS Lugar_de_Entrega,
          ir.Id_transaccion_remito,
          r.Numeroremito,
          COALESCE(r.Organizacioniddestinatarioremito, e.Organizacionidoperador) AS Id_cliente,
@@ -501,6 +565,7 @@ async function guardarNovedades(req, res) {
 
     const itemByOpId = new Map();
     const itemsByClientProd = new Map();
+    const itemsByLugarClientProd = new Map();
     for (const it of itemsRemito || []) {
       const opId = Number(it.Operacionitemid_remito);
       if (Number.isInteger(opId) && opId > 0) {
@@ -509,6 +574,10 @@ async function guardarNovedades(req, res) {
       const key = `${Number(it.Id_cliente || 0)}::${Number(it.Productoid || 0)}`;
       if (!itemsByClientProd.has(key)) itemsByClientProd.set(key, []);
       itemsByClientProd.get(key).push(it);
+      const lugarNorm = String(it.Lugar_de_Entrega || '').trim().toLowerCase();
+      const lKey = `${lugarNorm}::${key}`;
+      if (!itemsByLugarClientProd.has(lKey)) itemsByLugarClientProd.set(lKey, []);
+      itemsByLugarClientProd.get(lKey).push(it);
     }
 
     const [fallbackEtapas] = await pool.query(
@@ -534,12 +603,6 @@ async function guardarNovedades(req, res) {
       }
 
       const cantStr = nv.Cantidad === null || nv.Cantidad === undefined ? '' : String(nv.Cantidad).trim();
-      if (!POSITIVE_INT_REGEX.test(cantStr)) {
-        return res.status(400).json({
-          ok: false,
-          error: 'La cantidad de cada novedad debe ser un número entero mayor a 0.'
-        });
-      }
 
       const codigoMotivo = Number(nv.codigo_motivo_dif);
       const motivoMeta = motivoMap.get(codigoMotivo);
@@ -559,7 +622,8 @@ async function guardarNovedades(req, res) {
       }
 
       const idCliente = nv.Id_cliente ? Number(nv.Id_cliente) : null;
-      const tipoMotivo = String(motivoMeta.tipo_novedad || 'ENTREGA o DEVOLUCION').trim();
+      const lugarEntrega = String(nv.Lugar_de_Entrega || cleanLugar || defaultEtapaObj?.Lugar_de_Entrega || '').trim().slice(0, 250);
+      const tipoMotivo = String(motivoMeta.tipo_novedad || '').trim().toUpperCase();
       let tipoRegistro = nv.Tipo ? String(nv.Tipo).trim().toUpperCase() : null;
       if (tipoRegistro && !VALID_NOVEDAD_TIPOS.includes(tipoRegistro)) {
         tipoRegistro = null;
@@ -568,53 +632,68 @@ async function guardarNovedades(req, res) {
       let opItemId = nv.Operacionitemid_remito ? Number(nv.Operacionitemid_remito) : null;
       let idTxRemito = nv.Id_transaccion_remito ? Number(nv.Id_transaccion_remito) : null;
       let nroRemito = nv.Numeroremito ? String(nv.Numeroremito).trim().slice(0, 45) : null;
+      let fechaVencimiento = null;
 
-      if (tipoMotivo.toUpperCase() === 'NO APLICA') {
+      if (tipoMotivo !== 'ENTREGA' && tipoMotivo !== 'DEVOLUCION') {
         return res.status(400).json({
           ok: false,
-          error: `El motivo "${motivoMeta.descripcion}" está clasificado como "NO APLICA" y no puede utilizarse en novedades.`
+          error: `El motivo "${motivoMeta.descripcion}" no es de tipo ENTREGA ni DEVOLUCION y no puede utilizarse en novedades.`
         });
       }
 
       if (tipoMotivo === 'DEVOLUCION') {
+        if (!POSITIVE_INT_REGEX.test(cantStr)) {
+          return res.status(400).json({
+            ok: false,
+            error: 'Para motivos de tipo DEVOLUCION, la cantidad debe ser un número entero positivo a partir de 1.'
+          });
+        }
+        const rawVenc = String(nv.fecha_vencimiento || '').trim().slice(0, 10);
+        if (!isValidIsoDate(rawVenc)) {
+          return res.status(400).json({
+            ok: false,
+            error: 'Para motivos de tipo DEVOLUCION, la fecha de vencimiento es obligatoria.'
+          });
+        }
+        fechaVencimiento = rawVenc;
         tipoRegistro = 'DEVOLUCION';
         opItemId = null;
         idTxRemito = null;
         nroRemito = null;
-      } else if (tipoMotivo === 'ENTREGA o DEVOLUCION') {
-        if (!tipoRegistro || !['ENTREGA_ACTUAL', 'DEVOLUCION_ANTERIOR'].includes(tipoRegistro)) {
+      } else {
+        if (!NON_ZERO_INT_REGEX.test(cantStr)) {
           return res.status(400).json({
             ok: false,
-            error: `Para el motivo "${motivoMeta.descripcion}", debe indicar si corresponde a "Entrega actual" o "Devolución de entregas anteriores".`
+            error: 'Para motivos de tipo ENTREGA, la cantidad debe ser un número entero distinto de cero (admite negativos).'
           });
         }
-        if (tipoRegistro === 'DEVOLUCION_ANTERIOR') {
-          opItemId = null;
-          idTxRemito = null;
-          nroRemito = null;
-        }
-      } else {
         tipoRegistro = 'ENTREGA';
-      }
+        const lKey = `${lugarEntrega.toLowerCase()}::${Number(idCliente || 0)}::${prodId}`;
+        const matchesLugar = itemsByLugarClientProd.get(lKey) || [];
+        const matchesClient = matchesLugar.length > 0
+          ? matchesLugar
+          : (itemsByClientProd.get(`${Number(idCliente || 0)}::${prodId}`) || []);
 
-      const needsRemitoLink = tipoRegistro === 'ENTREGA' || tipoRegistro === 'ENTREGA_ACTUAL';
-      if (needsRemitoLink) {
+        if (matchesClient.length === 0) {
+          return res.status(400).json({
+            ok: false,
+            error: 'El producto seleccionado para ENTREGA no pertenece a los remitos transportados en esta Hoja de Ruta para el cliente y lugar.'
+          });
+        }
+
         if (opItemId && itemByOpId.has(opItemId)) {
           const matched = itemByOpId.get(opItemId);
           idTxRemito = matched.Id_transaccion_remito || idTxRemito;
           nroRemito = matched.Numeroremito || nroRemito;
-        } else if (!opItemId) {
-          const matches = itemsByClientProd.get(`${Number(idCliente || 0)}::${prodId}`) || [];
-          if (matches.length === 1) {
-            opItemId = Number(matches[0].Operacionitemid_remito);
-            idTxRemito = matches[0].Id_transaccion_remito || null;
-            nroRemito = matches[0].Numeroremito || null;
-          } else if (matches.length > 1) {
-            return res.status(400).json({
-              ok: false,
-              error: `Hay ${matches.length} remitos posibles para el producto seleccionado; elija cuál corresponde.`
-            });
-          }
+        } else if (matchesClient.length === 1) {
+          opItemId = Number(matchesClient[0].Operacionitemid_remito);
+          idTxRemito = matchesClient[0].Id_transaccion_remito || null;
+          nroRemito = matchesClient[0].Numeroremito || null;
+        } else if (matchesClient.length > 1) {
+          return res.status(400).json({
+            ok: false,
+            error: `Hay ${matchesClient.length} remitos posibles para el producto seleccionado; elija cuál corresponde.`
+          });
         }
       }
 
@@ -624,12 +703,13 @@ async function guardarNovedades(req, res) {
         Id_transaccion_remito: idTxRemito,
         Numeroremito: nroRemito,
         Id_etapa: idEtapa,
-        Lugar_de_Entrega: String(nv.Lugar_de_Entrega || cleanLugar || defaultEtapaObj?.Lugar_de_Entrega || '').trim().slice(0, 250) || null,
+        Lugar_de_Entrega: lugarEntrega || null,
         Id_cliente: idCliente,
         Productoid: prodId,
         Cantidad: parseInt(cantStr, 10),
         codigo_motivo_dif: codigoMotivo,
-        Tipo: tipoRegistro
+        Tipo: tipoRegistro,
+        fecha_vencimiento: fechaVencimiento
       });
     }
 
@@ -667,6 +747,7 @@ async function guardarNovedades(req, res) {
                    Cantidad = ?,
                    codigo_motivo_dif = ?,
                    Tipo = ?,
+                   fecha_vencimiento = ?,
                    usuario_email = ?
                WHERE NovedadId = ? AND Transaccionid = ?`,
               [
@@ -680,6 +761,7 @@ async function guardarNovedades(req, res) {
                 nv.Cantidad,
                 nv.codigo_motivo_dif,
                 nv.Tipo,
+                nv.fecha_vencimiento,
                 req.user?.email || null,
                 nv.NovedadId,
                 hojaRuta.Transaccionid
@@ -690,8 +772,8 @@ async function guardarNovedades(req, res) {
             await connection.query(
               `INSERT INTO \`${tables.HOJA_RUTA_NOVEDADES}\`
                  (Operacionitemid_remito, Id_transaccion_remito, Numeroremito, Id_etapa, Transaccionid,
-                  Lugar_de_Entrega, Id_cliente, Productoid, Cantidad, codigo_motivo_dif, Tipo, usuario_email)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                  Lugar_de_Entrega, Id_cliente, Productoid, Cantidad, codigo_motivo_dif, Tipo, fecha_vencimiento, usuario_email)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
               [
                 nv.Operacionitemid_remito,
                 nv.Id_transaccion_remito,
@@ -704,6 +786,7 @@ async function guardarNovedades(req, res) {
                 nv.Cantidad,
                 nv.codigo_motivo_dif,
                 nv.Tipo,
+                nv.fecha_vencimiento,
                 req.user?.email || null
               ]
             );

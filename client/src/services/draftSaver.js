@@ -8,6 +8,8 @@ import { getHojaRutaDraft, clearSectionDirty } from './draftStorage';
 
 const NON_NEGATIVE_INT_REGEX = /^\d+$/;
 const POSITIVE_INT_NONZERO = /^[1-9]\d*$/;
+const NON_ZERO_INT_REGEX = /^-?[1-9]\d*$/;
+const DATE_ISO_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
 export function dataUrlToFile(dataUrl, fileName = 'foto_remito.jpg') {
   const parts = String(dataUrl || '').split(',');
@@ -70,65 +72,78 @@ export async function saveDraftSection(
 
     const payloadNovedades = [];
     for (const nv of rawNovedades) {
+      const codigoMotivo = Number(nv.codigo_motivo_dif);
+      if (!Number.isInteger(codigoMotivo) || codigoMotivo <= 0) {
+        throw new Error('En Novedades, seleccioná un motivo válido para cada fila.');
+      }
+
+      const motivoMeta = motivoByCode.get(codigoMotivo);
+      const tipoMotivo = String(motivoMeta?.tipo_novedad || nv.tipo_novedad || '').trim().toUpperCase();
+      if (tipoMotivo !== 'ENTREGA' && tipoMotivo !== 'DEVOLUCION') {
+        throw new Error(
+          `El motivo "${motivoMeta?.descripcion || 'seleccionado'}" no es de tipo ENTREGA ni DEVOLUCION.`
+        );
+      }
+
       const prodId = Number(nv.Productoid);
       if (!Number.isInteger(prodId) || prodId <= 0) {
         throw new Error('En Novedades, seleccioná un producto válido para cada fila.');
       }
 
       const cantStr = String(nv.Cantidad ?? '').trim();
-      if (!POSITIVE_INT_NONZERO.test(cantStr)) {
-        throw new Error(`En Novedades, "${nv.Producto || 'Producto'}" debe tener cantidad entera mayor a 0.`);
-      }
+      let fechaVencimiento = null;
+      let tipoRegistro = tipoMotivo;
 
-      const codigoMotivo = Number(nv.codigo_motivo_dif);
-      if (!Number.isInteger(codigoMotivo) || codigoMotivo <= 0) {
-        throw new Error(`En Novedades, seleccioná un motivo para "${nv.Producto || 'Producto'}".`);
-      }
-
-      const motivoMeta = motivoByCode.get(codigoMotivo);
-      const tipoMotivo = String(motivoMeta?.tipo_novedad || nv.tipo_novedad || 'ENTREGA o DEVOLUCION').trim();
-      let tipoRegistro = nv.Tipo || null;
-
-      if (tipoMotivo.toUpperCase() === 'NO APLICA') {
-        throw new Error(
-          `El motivo "${motivoMeta?.descripcion || nv.Producto || 'seleccionado'}" está marcado como "NO APLICA" y no puede utilizarse en novedades.`
-        );
-      }
-
-      if (tipoMotivo === 'ENTREGA o DEVOLUCION') {
-        if (!['ENTREGA_ACTUAL', 'DEVOLUCION_ANTERIOR'].includes(tipoRegistro)) {
+      if (tipoMotivo === 'DEVOLUCION') {
+        if (!POSITIVE_INT_NONZERO.test(cantStr)) {
           throw new Error(
-            `Para "${motivoMeta?.descripcion || nv.Producto || 'la novedad'}", elegí "Entrega actual" o "Devolución de entregas anteriores".`
+            `En Novedades (Devolución), "${nv.Producto || 'Producto'}" debe tener cantidad entera positiva (1 o mayor).`
           );
         }
-      } else if (tipoMotivo === 'DEVOLUCION') {
-        tipoRegistro = 'DEVOLUCION';
+        const rawVenc = String(nv.fecha_vencimiento || '').trim().slice(0, 10);
+        if (!DATE_ISO_REGEX.test(rawVenc)) {
+          throw new Error(
+            `En Novedades (Devolución), indicá la fecha de vencimiento para "${nv.Producto || 'Producto'}".`
+          );
+        }
+        fechaVencimiento = rawVenc;
       } else {
-        tipoRegistro = 'ENTREGA';
+        if (!NON_ZERO_INT_REGEX.test(cantStr)) {
+          throw new Error(
+            `En Novedades (Entrega), "${nv.Producto || 'Producto'}" debe tener cantidad entera distinta de cero.`
+          );
+        }
       }
 
       let opItemId = nv.Operacionitemid_remito ? Number(nv.Operacionitemid_remito) : null;
       let idTxRemito = nv.Id_transaccion_remito ? Number(nv.Id_transaccion_remito) : null;
       let nroRemito = nv.Numeroremito || null;
 
-      if (tipoRegistro === 'DEVOLUCION' || tipoRegistro === 'DEVOLUCION_ANTERIOR') {
+      if (tipoRegistro === 'DEVOLUCION') {
         opItemId = null;
         idTxRemito = null;
         nroRemito = null;
-      } else if (!opItemId) {
-        const matches = itemsAEntregar.filter(
+      } else {
+        const matchesClient = itemsAEntregar.filter(
           (it) =>
             Number(it.Id_cliente || 0) === Number(nv.Id_cliente || 0) &&
             Number(it.Productoid || 0) === prodId
         );
-        if (matches.length === 1) {
-          opItemId = Number(matches[0].Operacionitemid_remito);
-          idTxRemito = matches[0].Id_transaccion_remito || null;
-          nroRemito = matches[0].Numeroremito || null;
-        } else if (matches.length > 1) {
+        if (matchesClient.length === 0) {
           throw new Error(
-            `Para "${nv.Producto || 'Producto'}" hay ${matches.length} remitos posibles; seleccioná cuál corresponde.`
+            `El producto "${nv.Producto || prodId}" no pertenece a los remitos de este viaje para el cliente.`
           );
+        }
+        if (!opItemId) {
+          if (matchesClient.length === 1) {
+            opItemId = Number(matchesClient[0].Operacionitemid_remito);
+            idTxRemito = matchesClient[0].Id_transaccion_remito || null;
+            nroRemito = matchesClient[0].Numeroremito || null;
+          } else {
+            throw new Error(
+              `Para "${nv.Producto || 'Producto'}" hay ${matchesClient.length} remitos posibles; seleccioná cuál corresponde.`
+            );
+          }
         }
       }
 
@@ -144,7 +159,8 @@ export async function saveDraftSection(
         Producto: nv.Producto || '',
         Cantidad: parseInt(cantStr, 10),
         codigo_motivo_dif: codigoMotivo,
-        Tipo: tipoRegistro
+        Tipo: tipoRegistro,
+        fecha_vencimiento: fechaVencimiento
       });
     }
 

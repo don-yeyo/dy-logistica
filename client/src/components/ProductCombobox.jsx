@@ -11,6 +11,7 @@ export default function ProductCombobox({
   value,
   selectedLabel = '',
   onSelect,
+  disabled = false,
   placeholder = 'Escribí para buscar producto...'
 }) {
   const [query, setQuery] = useState(selectedLabel || '');
@@ -44,6 +45,7 @@ export default function ProductCombobox({
   }, [productos, query, dirty]);
 
   const handleInputFocus = (e) => {
+    if (disabled) return;
     setIsOpen(true);
     const input = e.target;
     input.select();
@@ -51,6 +53,7 @@ export default function ProductCombobox({
   };
 
   const handleInputChange = (e) => {
+    if (disabled) return;
     setQuery(e.target.value);
     setDirty(true);
     setIsOpen(true);
@@ -80,9 +83,10 @@ export default function ProductCombobox({
         <input
           type="text"
           role="combobox"
-          aria-expanded={isOpen}
+          disabled={disabled}
+          aria-expanded={disabled ? false : isOpen}
           aria-autocomplete="list"
-          className={`dev-select-plain product-combobox-input ${!value ? 'empty' : ''}`}
+          className={`dev-select-plain product-combobox-input ${!value ? 'empty' : ''} ${disabled ? 'is-disabled' : ''}`}
           placeholder={placeholder}
           value={query}
           onFocus={handleInputFocus}
@@ -92,7 +96,7 @@ export default function ProductCombobox({
         <ChevronDown size={15} className="product-combobox-chevron" />
       </div>
 
-      {isOpen && (
+      {isOpen && !disabled && (
         <div className="product-combobox-list" role="listbox">
           {filtered.length === 0 ? (
             <div className="product-combobox-empty">

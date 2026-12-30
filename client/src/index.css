@@ -7786,3 +7786,197 @@ body {
   font-weight: 800;
   color: var(--text-muted);
 }
+
+/* ============================================================================
+   MOTIVO SELECT (ENTREGA VERDE / DEVOLUCION NARANJA) Y NOVEDADES V2.1
+   ============================================================================ */
+.motivo-select {
+  position: relative;
+  width: 100%;
+}
+
+.motivo-select-trigger {
+  width: 100%;
+  min-height: 40px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.motivo-select-trigger.empty .motivo-select-placeholder {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.motivo-select-trigger.disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.motivo-select-value {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.motivo-select-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.motivo-select-chevron {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  transition: transform 0.16s ease;
+}
+
+.motivo-select-chevron.open {
+  transform: rotate(180deg);
+}
+
+.motivo-select-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 40;
+  max-height: 240px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.18);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.motivo-select-option {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  padding: 8px 10px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-align: left;
+}
+
+.motivo-select-option:hover,
+.motivo-select-option.selected {
+  background: var(--surface-hover);
+}
+
+.motivo-select-empty {
+  padding: 12px;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.motivo-badge {
+  flex-shrink: 0;
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: #ffffff;
+}
+
+.motivo-badge.entrega {
+  background: #16a34a;
+}
+
+.motivo-badge.devolucion {
+  background: #ea580c;
+}
+
+.dev-scan-inline-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  border: 1.5px solid var(--dy-blue);
+  background: rgba(13, 44, 92, 0.08);
+  color: var(--dy-blue);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.dark-theme .dev-scan-inline-btn {
+  border-color: #38bdf8;
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.dev-scan-inline-btn:disabled,
+.product-combobox-input.is-disabled,
+.dev-stepper.is-disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.dev-venc-wrap {
+  flex: 1;
+  min-width: 150px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dev-venc-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #ea580c;
+}
+
+.dev-venc-input {
+  width: 100%;
+  min-height: 36px;
+}
+
+.client-card-closed {
+  opacity: 0.65;
+  filter: grayscale(0.75);
+  background: var(--surface-hover) !important;
+}
+
+.client-closed-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  background: #64748b;
+  color: #ffffff;
+}

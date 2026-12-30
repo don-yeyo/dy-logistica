@@ -118,6 +118,23 @@ export async function saveRetornablesHojaRuta(transaccionId, items, lugar = null
   return data;
 }
 
+export async function fetchEstadoLugarHojaRuta(transaccionId, lugar = '') {
+  const { data } = await api.get(`/hojas-ruta/${transaccionId}/estado-lugar`, {
+    params: lugar ? { lugar } : {}
+  });
+  return data;
+}
+
+export async function cerrarInformeLugar(transaccionId, payload) {
+  const { data } = await api.post(`/hojas-ruta/${transaccionId}/cerrar-informe`, payload);
+  return data;
+}
+
+export async function reabrirClienteInforme(transaccionId, payload) {
+  const { data } = await api.post(`/hojas-ruta/${transaccionId}/reabrir-cliente`, payload);
+  return data;
+}
+
 // ============================================================================
 // REMITOS Y FIRMAS CON GPS (V2.0)
 // ============================================================================
