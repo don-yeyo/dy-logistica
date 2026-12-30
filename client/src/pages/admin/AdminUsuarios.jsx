@@ -394,6 +394,7 @@ export default function AdminUsuarios({ currentUser }) {
                         className="admin-input"
                       >
                         <option value="chofer">chofer (Solo App Móvil)</option>
+                        <option value="cajones">cajones (Recepción y Cierre en Planta)</option>
                         <option value="logistica">logistica (Gestor + Alta Choferes)</option>
                         <option value="sysadmin">sysadmin (Control Total + Auditoría)</option>
                       </select>

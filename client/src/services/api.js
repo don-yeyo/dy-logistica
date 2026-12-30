@@ -251,6 +251,36 @@ export async function fetchAdminAuditoria(params = {}) {
   return data;
 }
 
+export async function fetchAdminRecepcionPlanta(params = {}) {
+  const { data } = await api.get('/admin/recepcion-planta', { params });
+  return data;
+}
+
+export async function fetchAdminRecepcionPlantaDetalle(transaccionId) {
+  const { data } = await api.get(`/admin/recepcion-planta/${transaccionId}`);
+  return data;
+}
+
+export async function saveAdminRecepcionPlanta(transaccionId, payload) {
+  const { data } = await api.post(`/admin/recepcion-planta/${transaccionId}`, payload);
+  return data;
+}
+
+export async function fetchAdminConfiguracion() {
+  const { data } = await api.get('/admin/configuracion');
+  return data;
+}
+
+export async function updateAdminConfiguracion(clave, valor) {
+  const { data } = await api.put(`/admin/configuracion/${clave}`, { valor });
+  return data;
+}
+
+export async function updateAdminOrganizacionEmail(organizacionId, email) {
+  const { data } = await api.put(`/admin/organizaciones/${organizacionId}/email`, { email });
+  return data;
+}
+
 // ============================================================================
 // SUGERENCIAS DE MEJORA (/api/sugerencias)
 // ============================================================================

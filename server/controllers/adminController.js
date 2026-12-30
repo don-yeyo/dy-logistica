@@ -7,7 +7,7 @@ const {
 const { signFirmaImagenUrl } = require('./remitosController');
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const VALID_ROLES = ['sysadmin', 'logistica', 'chofer'];
+const VALID_ROLES = ['sysadmin', 'logistica', 'chofer', 'cajones'];
 const VALID_TIPO_NOVEDAD = ['ENTREGA', 'DEVOLUCION', 'ENTREGA o DEVOLUCION', 'NO APLICA'];
 const ADMIN_DEFAULT_PAGE_SIZE = Math.max(parseInt(process.env.ADMIN_DEFAULT_PAGE_SIZE || '15', 10) || 15, 1);
 const ADMIN_MAX_PAGE_SIZE = Math.max(parseInt(process.env.ADMIN_MAX_PAGE_SIZE || '100', 10) || 100, 10);
@@ -79,7 +79,7 @@ async function getDashboard(req, res) {
       WHERE activo = 1
       GROUP BY rol
     `);
-    const usuariosPorRol = { sysadmin: 0, logistica: 0, chofer: 0 };
+    const usuariosPorRol = { sysadmin: 0, logistica: 0, cajones: 0, chofer: 0 };
     for (const r of userRolesRows || []) {
       usuariosPorRol[r.rol] = Number(r.cantidad || 0);
     }
@@ -673,7 +673,7 @@ async function getUsuarios(req, res) {
          org.Nombre AS organizacion_nombre,
          org.Codigo AS organizacion_codigo
        ${fromJoin}
-       ORDER BY FIELD(u.rol, 'sysadmin', 'logistica', 'chofer'), u.nombre ASC
+       ORDER BY FIELD(u.rol, 'sysadmin', 'logistica', 'cajones', 'chofer'), u.nombre ASC
        LIMIT ? OFFSET ?`,
       [...params, pageSize, offset]
     );
@@ -704,15 +704,19 @@ async function getOrganizaciones(req, res) {
       params.push(pat, pat, q);
     }
 
+    const tables = getV2Tables();
     const [rows] = await pool.query(
       `SELECT
          org.Organizacionid,
          org.Codigo,
          org.Nombre,
          org.EMail,
+         oe.email AS email_override,
+         COALESCE(NULLIF(TRIM(oe.email), ''), NULLIF(TRIM(org.EMail), '')) AS email_resuelto,
          EXISTS(SELECT 1 FROM HOJA_DE_RUTA h WHERE h.Organizacionid_chofer = org.Organizacionid) AS es_chofer_hr,
          EXISTS(SELECT 1 FROM HOJA_DE_RUTA h WHERE h.Organizacionid_transportista = org.Organizacionid) AS es_transportista_hr
        FROM ORGANIZACION org
+       LEFT JOIN \`${tables.ORGANIZACION_EMAILS}\` oe ON oe.Organizacionid = org.Organizacionid
        WHERE ${where}
        ORDER BY es_chofer_hr DESC, es_transportista_hr DESC, org.Nombre ASC
        LIMIT 60`,
@@ -749,7 +753,7 @@ async function createUsuario(req, res) {
       return res.status(400).json({ ok: false, error: 'Debe ingresar el nombre del usuario.' });
     }
     if (!VALID_ROLES.includes(rol)) {
-      return res.status(400).json({ ok: false, error: 'Rol inválido. Valores permitidos: sysadmin, logistica, chofer.' });
+      return res.status(400).json({ ok: false, error: 'Rol inválido. Valores permitidos: sysadmin, logistica, cajones, chofer.' });
     }
 
     if (req.user.rol === 'logistica' && rol !== 'chofer') {
@@ -985,6 +989,370 @@ async function getAuditoria(req, res) {
   }
 }
 
+/**
+ * Módulo Sector Cajones: Listado de viajes pendientes de cierre / cerrados en planta.
+ */
+async function getRecepcionPlantaList(req, res) {
+  try {
+    const tables = getV2Tables();
+    const tipos = getCajonesTipos();
+    const q = (req.query.q || '').trim();
+    const estadoFiltro = String(req.query.estado || 'PENDIENTE').trim().toUpperCase();
+    const { page, pageSize, offset } = parsePagination(req.query);
+
+    const where = ['1=1'];
+    const params = [];
+    if (q) {
+      where.push('(v.Hoja_de_ruta LIKE ? OR v.Chofer LIKE ? OR tr.Nombre LIKE ? OR hr.Usr_viaje LIKE ?)');
+      const pat = `%${q}%`;
+      params.push(pat, pat, pat, pat);
+    }
+    if (estadoFiltro === 'PENDIENTE') {
+      where.push("COALESCE(hrc.estado, 'PENDIENTE') <> 'CERRADA'");
+    } else if (estadoFiltro === 'CERRADA') {
+      where.push("hrc.estado = 'CERRADA'");
+    }
+
+    const baseSql = `
+      SELECT
+        v.Transaccionid,
+        v.Hoja_de_ruta,
+        v.Fecha,
+        hr.Usr_viaje AS Viaje,
+        COALESCE(NULLIF(TRIM(v.Chofer), ''), NULLIF(TRIM(tr.Nombre), ''), 'Sin Chofer Asignado') AS Chofer,
+        COALESCE(NULLIF(TRIM(tr.Nombre), ''), 'Transporte No Informado') AS Transporte,
+        COALESCE(hrc.estado, 'PENDIENTE') AS estado_cierre,
+        hrc.fecha_cierre,
+        hrc.usuario_cierre,
+        COUNT(DISTINCT CASE WHEN ic.estado = 'CERRADO' THEN ic.id END) AS clientes_cerrados,
+        COUNT(DISTINCT e.Organizacionidoperador) AS clientes_totales,
+        COUNT(DISTINCT CASE WHEN nov.Tipo IN ('DEVOLUCION', 'DEVOLUCION_ANTERIOR') THEN nov.NovedadId END) AS total_devoluciones,
+        COUNT(DISTINCT CASE WHEN rc.tipo = ? THEN rci.id_remito_cajones_item END) AS total_items_retornables
+      FROM HOJAS_DE_RUTA_A_ENTREGAR v
+      LEFT JOIN HOJA_DE_RUTA hr ON hr.Transaccionid = v.Transaccionid
+      LEFT JOIN ORGANIZACION tr ON tr.Organizacionid = hr.Organizacionid_transportista
+      LEFT JOIN \`${tables.HOJA_RUTA_CIERRE}\` hrc ON hrc.Transaccionid = v.Transaccionid
+      LEFT JOIN HOJA_RUTA_ETAPA e ON e.Transaccionid_hoja_de_ruta = v.Transaccionid
+      LEFT JOIN \`${tables.INFORMES_CLIENTE}\` ic ON ic.Transaccionid = v.Transaccionid
+      LEFT JOIN \`${tables.HOJA_RUTA_NOVEDADES}\` nov ON nov.Transaccionid = v.Transaccionid
+      LEFT JOIN \`${tables.REMITO_CAJONES}\` rc ON rc.transaccion_id = v.Transaccionid
+      LEFT JOIN \`${tables.REMITO_CAJONES_ITEMS}\` rci ON rci.id_remito_cajones = rc.id_remito_cajones
+      WHERE ${where.join(' AND ')}
+      GROUP BY v.Transaccionid, v.Hoja_de_ruta, v.Fecha, hr.Usr_viaje, v.Chofer, tr.Nombre, hrc.estado, hrc.fecha_cierre, hrc.usuario_cierre
+    `;
+
+    const queryParams = [tipos.DEVOLUCION, ...params];
+    const [[countRow]] = await pool.query(`SELECT COUNT(*) AS total FROM (${baseSql}) AS sub_rp`, queryParams);
+    const [rows] = await pool.query(
+      `${baseSql} ORDER BY v.Fecha DESC, v.Transaccionid DESC LIMIT ? OFFSET ?`,
+      [...queryParams, pageSize, offset]
+    );
+
+    return res.json({
+      ok: true,
+      viajes: rows || [],
+      pagination: buildPagination(page, pageSize, countRow?.total || 0)
+    });
+  } catch (error) {
+    console.error(`[AdminController.getRecepcionPlantaList] Error: ${error.message}`);
+    return res.status(500).json({ ok: false, error: 'Error al listar viajes para recepción en planta.', details: error.message });
+  }
+}
+
+/**
+ * Detalle para corroborar devoluciones de productos y retornables en sector cajones.
+ */
+async function getRecepcionPlantaDetalle(req, res) {
+  try {
+    const tables = getV2Tables();
+    const tipos = getCajonesTipos();
+    const txId = Number(req.params.transaccionId);
+    if (!Number.isInteger(txId) || txId <= 0) {
+      return res.status(400).json({ ok: false, error: 'Transaccionid inválido.' });
+    }
+
+    const [hrRows] = await pool.query(
+      `SELECT
+         v.Transaccionid,
+         v.Hoja_de_ruta,
+         v.Fecha,
+         hr.Usr_viaje AS Viaje,
+         COALESCE(NULLIF(TRIM(v.Chofer), ''), NULLIF(TRIM(tr.Nombre), ''), 'Sin Chofer Asignado') AS Chofer,
+         COALESCE(NULLIF(TRIM(tr.Nombre), ''), 'Transporte No Informado') AS Transporte,
+         v.Patente_camion,
+         v.Patente_acoplado,
+         COALESCE(hrc.estado, 'PENDIENTE') AS estado_cierre,
+         hrc.fecha_cierre,
+         hrc.usuario_cierre,
+         hrc.observaciones
+       FROM HOJAS_DE_RUTA_A_ENTREGAR v
+       LEFT JOIN HOJA_DE_RUTA hr ON hr.Transaccionid = v.Transaccionid
+       LEFT JOIN ORGANIZACION tr ON tr.Organizacionid = hr.Organizacionid_transportista
+       LEFT JOIN \`${tables.HOJA_RUTA_CIERRE}\` hrc ON hrc.Transaccionid = v.Transaccionid
+       WHERE v.Transaccionid = ?
+       LIMIT 1`,
+      [txId]
+    );
+    if (!hrRows?.[0]) {
+      return res.status(404).json({ ok: false, error: 'Hoja de ruta no encontrada.' });
+    }
+
+    const [devoluciones] = await pool.query(
+      `SELECT
+         n.NovedadId,
+         n.Id_etapa,
+         n.Id_cliente,
+         o.Nombre AS Cliente,
+         n.Lugar_de_Entrega,
+         n.Productoid,
+         p.Codigo AS ProductoCodigo,
+         p.Nombre AS Producto,
+         n.Cantidad AS cantidad_informada,
+         DATE_FORMAT(n.fecha_vencimiento, '%Y-%m-%d') AS fecha_vencimiento_informada,
+         COALESCE(vm.descripcion, TRIM(md.Descripcion)) AS Motivo,
+         COALESCE(rpd.cantidad_recibida, n.Cantidad) AS cantidad_recibida,
+         COALESCE(DATE_FORMAT(rpd.fecha_vencimiento_recibida, '%Y-%m-%d'), DATE_FORMAT(n.fecha_vencimiento, '%Y-%m-%d')) AS fecha_vencimiento_recibida,
+         rpd.observaciones
+       FROM \`${tables.HOJA_RUTA_NOVEDADES}\` n
+       LEFT JOIN ORGANIZACION o ON o.Organizacionid = n.Id_cliente
+       LEFT JOIN PRODUCTO p ON p.Productoid = n.Productoid
+       LEFT JOIN \`${tables.MOTIVOS_NOVEDADES}\` vm ON vm.codigo = n.codigo_motivo_dif
+       LEFT JOIN MOTIVO_DIFERENCIA md ON CAST(TRIM(md.Codigo) AS UNSIGNED) = n.codigo_motivo_dif
+       LEFT JOIN \`${tables.RECEPCION_PLANTA_DEVOLUCIONES}\` rpd
+         ON rpd.Transaccionid = n.Transaccionid AND rpd.NovedadId = n.NovedadId
+       WHERE n.Transaccionid = ?
+         AND n.Tipo IN ('DEVOLUCION', 'DEVOLUCION_ANTERIOR')
+       ORDER BY o.Nombre ASC, p.Nombre ASC`,
+      [txId]
+    );
+
+    const [retornables] = await pool.query(
+      `SELECT
+         rci.id_remito_cajones_item,
+         rc.id_remito_cajones,
+         rc.id_etapa,
+         rc.lugar_entrega AS Lugar_de_Entrega,
+         rc.cliente_nombre AS Cliente,
+         rci.Productoid,
+         p.Nombre AS Producto,
+         rci.cantidad_check_chofer AS cantidad_informada,
+         COALESCE(rci.cantidad_check_sector_cajones, rci.cantidad_check_chofer) AS cantidad_recibida
+       FROM \`${tables.REMITO_CAJONES}\` rc
+       INNER JOIN \`${tables.REMITO_CAJONES_ITEMS}\` rci ON rci.id_remito_cajones = rc.id_remito_cajones
+       LEFT JOIN PRODUCTO p ON p.Productoid = rci.Productoid
+       WHERE rc.transaccion_id = ?
+         AND rc.tipo = ?
+       ORDER BY rc.cliente_nombre ASC, p.Nombre ASC`,
+      [txId, tipos.DEVOLUCION]
+    );
+
+    return res.json({
+      ok: true,
+      hoja_ruta: hrRows[0],
+      devoluciones: devoluciones || [],
+      retornables: retornables || []
+    });
+  } catch (error) {
+    console.error(`[AdminController.getRecepcionPlantaDetalle] Error: ${error.message}`);
+    return res.status(500).json({ ok: false, error: 'Error al cargar el detalle de recepción en planta.', details: error.message });
+  }
+}
+
+/**
+ * Guardar control de recepción en planta (productos devueltos + cajones/pallets)
+ * y opcionalmente cerrar definitivamente la Hoja de Ruta.
+ */
+async function saveRecepcionPlanta(req, res) {
+  try {
+    const tables = getV2Tables();
+    const txId = Number(req.params.transaccionId);
+    if (!Number.isInteger(txId) || txId <= 0) {
+      return res.status(400).json({ ok: false, error: 'Transaccionid inválido.' });
+    }
+
+    const devoluciones = Array.isArray(req.body?.devoluciones) ? req.body.devoluciones : [];
+    const retornables = Array.isArray(req.body?.retornables) ? req.body.retornables : [];
+    const observaciones = req.body?.observaciones ? String(req.body.observaciones).trim().slice(0, 2000) : null;
+    const cerrar = Boolean(req.body?.cerrar_hoja_ruta);
+
+    await withAuditConnection(req.user, async (conn) => {
+      await conn.beginTransaction();
+      try {
+        for (const rt of retornables) {
+          const itemId = Number(rt.id_remito_cajones_item);
+          const cantRec = Math.max(0, parseInt(rt.cantidad_recibida ?? 0, 10) || 0);
+          if (Number.isInteger(itemId) && itemId > 0) {
+            await conn.query(
+              `UPDATE \`${tables.REMITO_CAJONES_ITEMS}\`
+               SET cantidad_check_sector_cajones = ?
+               WHERE id_remito_cajones_item = ?`,
+              [cantRec, itemId]
+            );
+          }
+        }
+
+        for (const dv of devoluciones) {
+          const prodId = Number(dv.Productoid);
+          if (!Number.isInteger(prodId) || prodId <= 0) continue;
+          const novId = dv.NovedadId ? Number(dv.NovedadId) : null;
+          const cantInf = parseInt(dv.cantidad_informada ?? 0, 10) || 0;
+          const cantRec = Math.max(0, parseInt(dv.cantidad_recibida ?? 0, 10) || 0);
+          const vInf = dv.fecha_vencimiento_informada ? String(dv.fecha_vencimiento_informada).slice(0, 10) : null;
+          const vRec = dv.fecha_vencimiento_recibida ? String(dv.fecha_vencimiento_recibida).slice(0, 10) : null;
+          const obs = dv.observaciones ? String(dv.observaciones).trim().slice(0, 500) : null;
+
+          await conn.query(
+            `INSERT INTO \`${tables.RECEPCION_PLANTA_DEVOLUCIONES}\`
+               (Transaccionid, NovedadId, Id_etapa, Id_cliente, Productoid,
+                cantidad_informada, cantidad_recibida, fecha_vencimiento_informada, fecha_vencimiento_recibida,
+                observaciones, usuario_email)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+               cantidad_recibida = VALUES(cantidad_recibida),
+               fecha_vencimiento_recibida = VALUES(fecha_vencimiento_recibida),
+               observaciones = VALUES(observaciones),
+               usuario_email = VALUES(usuario_email)`,
+            [
+              txId,
+              novId,
+              dv.Id_etapa || null,
+              dv.Id_cliente ? Number(dv.Id_cliente) : null,
+              prodId,
+              cantInf,
+              cantRec,
+              vInf,
+              vRec,
+              obs,
+              req.user?.email || null
+            ]
+          );
+        }
+
+        if (cerrar) {
+          await conn.query(
+            `INSERT INTO \`${tables.HOJA_RUTA_CIERRE}\`
+               (Transaccionid, estado, fecha_cierre, usuario_cierre, observaciones)
+             VALUES (?, 'CERRADA', NOW(), ?, ?)
+             ON DUPLICATE KEY UPDATE
+               estado = 'CERRADA',
+               fecha_cierre = NOW(),
+               usuario_cierre = VALUES(usuario_cierre),
+               observaciones = VALUES(observaciones)`,
+            [txId, req.user?.email || null, observaciones]
+          );
+        } else if (observaciones !== null) {
+          await conn.query(
+            `INSERT INTO \`${tables.HOJA_RUTA_CIERRE}\`
+               (Transaccionid, estado, observaciones)
+             VALUES (?, 'PENDIENTE', ?)
+             ON DUPLICATE KEY UPDATE observaciones = VALUES(observaciones)`,
+            [txId, observaciones]
+          );
+        }
+
+        await conn.commit();
+      } catch (txErr) {
+        await conn.rollback();
+        throw txErr;
+      }
+    });
+
+    return res.json({
+      ok: true,
+      message: cerrar
+        ? 'Hoja de ruta verificada y cerrada definitivamente en planta.'
+        : 'Control de recepción guardado correctamente.'
+    });
+  } catch (error) {
+    console.error(`[AdminController.saveRecepcionPlanta] Error: ${error.message}`);
+    return res.status(500).json({ ok: false, error: 'Error al guardar la recepción en planta.', details: error.message });
+  }
+}
+
+/**
+ * Configuración global editable (ej. INFORME_EMAIL_BCC).
+ */
+async function getConfiguracionAdmin(req, res) {
+  try {
+    const tables = getV2Tables();
+    const [rows] = await pool.query(
+      `SELECT clave, valor, descripcion, updated_by, updated_at
+       FROM \`${tables.CONFIGURACION}\`
+       ORDER BY clave ASC`
+    );
+    return res.json({ ok: true, configuracion: rows || [] });
+  } catch (error) {
+    console.error(`[AdminController.getConfiguracionAdmin] Error: ${error.message}`);
+    return res.status(500).json({ ok: false, error: 'Error al consultar la configuración.', details: error.message });
+  }
+}
+
+async function updateConfiguracionAdmin(req, res) {
+  try {
+    const tables = getV2Tables();
+    const clave = String(req.params.clave || '').trim().toUpperCase();
+    const valor = String(req.body?.valor ?? '').trim();
+    if (!clave || !/^[A-Z0-9_]{3,80}$/.test(clave)) {
+      return res.status(400).json({ ok: false, error: 'Clave de configuración inválida.' });
+    }
+
+    await withAuditConnection(req.user, async (conn) => {
+      await conn.query(
+        `INSERT INTO \`${tables.CONFIGURACION}\` (clave, valor, updated_by)
+         VALUES (?, ?, ?)
+         ON DUPLICATE KEY UPDATE valor = VALUES(valor), updated_by = VALUES(updated_by)`,
+        [clave, valor, req.user?.email || null]
+      );
+    });
+
+    return res.json({ ok: true, message: `Configuración ${clave} actualizada.`, clave, valor });
+  } catch (error) {
+    console.error(`[AdminController.updateConfiguracionAdmin] Error: ${error.message}`);
+    return res.status(500).json({ ok: false, error: 'Error al actualizar configuración.', details: error.message });
+  }
+}
+
+async function updateOrganizacionEmailAdmin(req, res) {
+  try {
+    const tables = getV2Tables();
+    const orgId = Number(req.params.organizacionId);
+    const rawEmail = String(req.body?.email || '').trim();
+    if (!Number.isInteger(orgId) || orgId <= 0) {
+      return res.status(400).json({ ok: false, error: 'Organizacionid inválido.' });
+    }
+    if (rawEmail) {
+      const parts = rawEmail.split(/[;,]/).map((s) => s.trim()).filter(Boolean);
+      const invalid = parts.find((p) => !EMAIL_REGEX.test(p));
+      if (invalid) {
+        return res.status(400).json({ ok: false, error: `Correo inválido: "${invalid}".` });
+      }
+    }
+
+    await withAuditConnection(req.user, async (conn) => {
+      if (!rawEmail) {
+        await conn.query(`DELETE FROM \`${tables.ORGANIZACION_EMAILS}\` WHERE Organizacionid = ?`, [orgId]);
+      } else {
+        await conn.query(
+          `INSERT INTO \`${tables.ORGANIZACION_EMAILS}\` (Organizacionid, email, updated_by)
+           VALUES (?, ?, ?)
+           ON DUPLICATE KEY UPDATE email = VALUES(email), updated_by = VALUES(updated_by)`,
+          [orgId, rawEmail, req.user?.email || null]
+        );
+      }
+    });
+
+    return res.json({
+      ok: true,
+      message: rawEmail ? 'Correo de notificación actualizado.' : 'Correo personalizado eliminado.',
+      Organizacionid: orgId,
+      email: rawEmail
+    });
+  } catch (error) {
+    console.error(`[AdminController.updateOrganizacionEmailAdmin] Error: ${error.message}`);
+    return res.status(500).json({ ok: false, error: 'Error al guardar correo de la organización.', details: error.message });
+  }
+}
+
 module.exports = {
   getDashboard,
   getHojasRutaAdmin,
@@ -1000,5 +1368,11 @@ module.exports = {
   createUsuario,
   updateUsuario,
   deleteUsuario,
-  getAuditoria
+  getAuditoria,
+  getRecepcionPlantaList,
+  getRecepcionPlantaDetalle,
+  saveRecepcionPlanta,
+  getConfiguracionAdmin,
+  updateConfiguracionAdmin,
+  updateOrganizacionEmailAdmin
 };

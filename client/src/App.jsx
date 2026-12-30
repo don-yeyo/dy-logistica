@@ -21,6 +21,8 @@ import AdminDashboard from './pages/admin/AdminDashboard';
 import AdminHojasRuta from './pages/admin/AdminHojasRuta';
 import AdminDevoluciones from './pages/admin/AdminDevoluciones';
 import AdminCajones from './pages/admin/AdminCajones';
+import AdminRecepcionPlanta from './pages/admin/AdminRecepcionPlanta';
+import AdminConfiguracion from './pages/admin/AdminConfiguracion';
 import AdminUsuarios from './pages/admin/AdminUsuarios';
 import AdminAuditoria from './pages/admin/AdminAuditoria';
 import {
@@ -126,7 +128,7 @@ export default function App() {
     }
 
     if (user.rol !== 'chofer') {
-      setAdminTab('dashboard');
+      setAdminTab(user.rol === 'cajones' ? 'recepcion_planta' : 'dashboard');
       setReminderOpen(false);
     }
   }, [user]);
@@ -404,37 +406,48 @@ export default function App() {
       hojas_ruta: 'Gestor · Hojas de Ruta',
       devoluciones: 'Gestor · Novedades & Motivos',
       cajones: 'Gestor · Retornables',
+      recepcion_planta: 'Gestor · Recepción y Cierre',
+      configuracion: 'Gestor · Configuración',
       usuarios: 'Gestor · Usuarios',
       auditoria: 'Gestor · Auditoría DB'
     };
+    const isCajones = user.rol === 'cajones';
     return (
       <>
         <AdminLayout
           user={user}
-          activeTab={adminTab}
+          activeTab={isCajones ? 'recepcion_planta' : adminTab}
           onSelectTab={setAdminTab}
           onOpenSugerencia={() => setIsSugerenciaOpen(true)}
         >
-          {adminTab === 'dashboard' && (
-            <AdminDashboard
-              user={user}
-              onNavigateTab={setAdminTab}
-              onOpenHojaRuta={(txId) => {
-                setAdminDetailTxId(txId);
-                setAdminTab('hojas_ruta');
-              }}
-            />
+          {isCajones ? (
+            <AdminRecepcionPlanta />
+          ) : (
+            <>
+              {adminTab === 'dashboard' && (
+                <AdminDashboard
+                  user={user}
+                  onNavigateTab={setAdminTab}
+                  onOpenHojaRuta={(txId) => {
+                    setAdminDetailTxId(txId);
+                    setAdminTab('hojas_ruta');
+                  }}
+                />
+              )}
+              {adminTab === 'hojas_ruta' && (
+                <AdminHojasRuta
+                  initialTransaccionId={adminDetailTxId}
+                  onClearInitialTransaccion={() => setAdminDetailTxId(null)}
+                />
+              )}
+              {adminTab === 'devoluciones' && <AdminDevoluciones />}
+              {adminTab === 'cajones' && <AdminCajones />}
+              {adminTab === 'recepcion_planta' && <AdminRecepcionPlanta />}
+              {adminTab === 'configuracion' && <AdminConfiguracion />}
+              {adminTab === 'usuarios' && <AdminUsuarios currentUser={user} />}
+              {adminTab === 'auditoria' && user.rol === 'sysadmin' && <AdminAuditoria />}
+            </>
           )}
-          {adminTab === 'hojas_ruta' && (
-            <AdminHojasRuta
-              initialTransaccionId={adminDetailTxId}
-              onClearInitialTransaccion={() => setAdminDetailTxId(null)}
-            />
-          )}
-          {adminTab === 'devoluciones' && <AdminDevoluciones />}
-          {adminTab === 'cajones' && <AdminCajones />}
-          {adminTab === 'usuarios' && <AdminUsuarios currentUser={user} />}
-          {adminTab === 'auditoria' && user.rol === 'sysadmin' && <AdminAuditoria />}
         </AdminLayout>
 
         <SugerenciaModal

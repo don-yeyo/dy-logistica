@@ -14,7 +14,9 @@ import {
   Menu,
   X,
   UserCheck,
-  Lightbulb
+  Lightbulb,
+  PackageCheck,
+  Settings
 } from 'lucide-react';
 import logo from '../../assets/logo-don-yeyo-png-sin-fondo.png';
 
@@ -64,19 +66,24 @@ function getInitials(nombre, email) {
     const userMenuRef = useRef(null);
 
     const isSysadmin = user?.rol === 'sysadmin';
+    const isCajones = user?.rol === 'cajones';
 
-    const navItems = [
-      { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-      { id: 'hojas_ruta', label: 'Hojas de Ruta', icon: Truck },
-      { id: 'devoluciones', label: 'Novedades & Motivos', icon: RotateCcw },
-      { id: 'cajones', label: 'Retornables', icon: Package },
-      {
-        id: 'usuarios',
-        label: isSysadmin ? 'Usuarios y Roles' : 'Choferes (Usuarios)',
-        icon: Users
-      },
-      ...(isSysadmin ? [{ id: 'auditoria', label: 'Auditoría DB', icon: ShieldAlert }] : [])
-    ];
+    const navItems = isCajones
+      ? [{ id: 'recepcion_planta', label: 'Recepción y Cierre', icon: PackageCheck }]
+      : [
+        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+        { id: 'hojas_ruta', label: 'Hojas de Ruta', icon: Truck },
+        { id: 'devoluciones', label: 'Novedades & Motivos', icon: RotateCcw },
+        { id: 'cajones', label: 'Retornables', icon: Package },
+        { id: 'recepcion_planta', label: 'Recepción y Cierre', icon: PackageCheck },
+        {
+          id: 'usuarios',
+          label: isSysadmin ? 'Usuarios y Roles' : 'Choferes (Usuarios)',
+          icon: Users
+        },
+        { id: 'configuracion', label: 'Configuración', icon: Settings },
+        ...(isSysadmin ? [{ id: 'auditoria', label: 'Auditoría DB', icon: ShieldAlert }] : [])
+      ];
 
     const headerMetaMap = {
       dashboard: {
@@ -94,6 +101,14 @@ function getInitials(nombre, email) {
       cajones: {
         title: 'Control de Retornables (Cajones y Pallets)',
         subtitle: 'Balance entre entregados y devueltos por hoja de ruta, etapa y cliente.'
+      },
+      recepcion_planta: {
+        title: 'Recepción en Planta y Cierre de Viajes',
+        subtitle: 'Corroboración física de productos devueltos, cajones y pallets al regreso del chofer.'
+      },
+      configuracion: {
+        title: 'Configuración de Notificaciones',
+        subtitle: 'Administración de copias ocultas (BCC) y correos de notificación por organización.'
       },
       usuarios: isSysadmin
         ? {
