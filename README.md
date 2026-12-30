@@ -28,7 +28,7 @@ Flujo encadenado de **5 pasos**: **Inicio (`Hojas de Ruta`) → Lugares (`Lugar 
 - **4.2.4 Firmas de Remitos con GPS (`FirmasPage.jsx`)**:
   - Listado por **Lugar de Entrega → Cliente** con indicador de remitos sin fotografía (*"Falta fotografía de Remito X"*).
   - Flujo mobile-first en 1 toque: abre primero **`Escanear código de barras del remito`**, luego pasa a **`Remitos de [cliente]`** con código en solo lectura y botón ancho completo **`Volver a Escanear`**.
-  - Al escanear exitosamente habilita dos **switches** (*Firmado por Cliente* y *Firmado por Distribuidor u Operador*, ambos apagados = sin firma presente) y **`Tomar Fotografía del Remito`**, que dispara directamente la cámara nativa, captura GPS en segundo plano y sube a SharePoint (o encola offline).
+  - Al escanear exitosamente habilita dos **switches** (*Firmado por Cliente* y *Firmado por Operador*, ambos apagados = sin firma presente) y **`Tomar Fotografía del Remito`**, que dispara directamente la cámara nativa, captura GPS en segundo plano y sube a SharePoint (o encola offline).
   - Admite **múltiples imágenes por etapa/remito**, visualización en lightbox (proxy firmado HMAC+TTL), edición de firmante y eliminación.
 - **Guardado, cierre/reapertura de informes y notificaciones**:
   - El botón de guardado permanece visible luego de seleccionar el lugar. Al presionarlo ofrece **`Cerrar el informe y enviar`** o **`Continuar informando`** con botones separados.
@@ -105,7 +105,7 @@ Script SQL de referencia: [`docs/v2_schema.sql`](docs/v2_schema.sql).
 | `AZURE_AD_TENANT_ID`, `AZURE_AD_CLIENT_ID`, `AZURE_AD_CLIENT_SECRET` | Credenciales Microsoft Entra ID |
 | `ENABLE_SHAREPOINT_UPLOAD`, `POWERAUTOMATE_URL`, `POWERAUTOMATE_DOWNLOAD_URL`, `POWERAUTOMATE_DOWNLOAD_METHOD`, `SHAREPOINT_FQDN`, `SHAREPOINT_FOLDER_PATH`, `SHAREPOINT_ALLOW_INSECURE_TLS` | Integración SharePoint / Power Automate |
 | `FG_AUTH`, `FG_AUTH_CLIENTID`, `FG_AUTH_CLIENTSECRET`, `FG_PRODUCTOS`, `FG_PRODUCTS_CACHE_HOURS`, `FG_PRODUCTS_CACHE_MAX_CLIENTS`, `FG_API_TIMEOUT_SECONDS`, `FG_TOKEN_MINUTES_VAL`, `FG_TOKEN_AUTO_RETRY` | API Finnegans (`DYPortalProductosAPI_V26_1`) con caché y fallback local |
-| `INFORME_EMAIL_BCC`, `DEVOLUCIONES_EMAIL_BCC`, `SUGERENCIAS_EMAILS_DESTINO`, `ALERTA_SMTP_*`, `SMTP_*`, `EMAIL_TEST_MODE`, `EMAIL_TEST_RECIPIENT`, `EMAIL_LOGO_URL` | Envío de correos SMTP y copias ocultas |
+| `INFORME_EMAIL_BCC`, `DEVOLUCIONES_EMAIL_BCC`, `SUGERENCIAS_EMAILS_DESTINO`, `ALERTA_SMTP_*`, `SMTP_*`, `EMAIL_TEST_MODE`, `EMAIL_TEST_RECIPIENT`, `EMAIL_ONLY_BCC`, `EMAIL_LOGO_URL` | Envío de correos SMTP, modo solo BCC (bloquea envíos a externos/distribuidores) y copias ocultas |
 | `CLIENTES_HABITUALES_DIAS_ATRAS` | `180` — ventana de días hacia atrás para clientes habituales del destino |
 
 ### Frontend (`client/.env`) — plantillas en [`client/.env.template`](client/.env.template)

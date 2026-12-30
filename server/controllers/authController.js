@@ -106,7 +106,7 @@ async function listUsers(req, res) {
       `SELECT id, email, nombre, rol, organizacion_id, codigo_chofer, activo
        FROM APP_USUARIOS
        WHERE activo = 1
-       ORDER BY FIELD(rol, 'sysadmin', 'logistica', 'chofer'), nombre ASC`
+       ORDER BY FIELD(rol, 'sysadmin', 'logistica', 'cajones', 'chofer'), nombre ASC`
     );
     return res.json({
       ok: true,

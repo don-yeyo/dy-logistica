@@ -108,12 +108,12 @@ export function AuthProvider({ children }) {
   }, [canImpersonate]);
 
   useEffect(() => {
-    if (canImpersonate) {
+    if (canImpersonate && (Boolean(user) || import.meta.env.DEV || import.meta.env.MODE === 'test')) {
       refreshAvailableUsers();
-    } else {
+    } else if (!canImpersonate) {
       setAvailableUsers([]);
     }
-  }, [canImpersonate, refreshAvailableUsers]);
+  }, [canImpersonate, user?.email, realUser?.email, refreshAvailableUsers]);
 
   // Actualizar contador de pendientes
   const refreshPendingCount = useCallback(async () => {

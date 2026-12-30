@@ -437,4 +437,85 @@ describe('EmailService & SugerenciasController', () => {
     expect(devMail.subject).toContain('[PRUEBA BCC]');
     expect(devMail.html).toContain('real@cliente.com');
   });
+
+  test('EMAIL_ONLY_BCC=true bloquea envíos a distribuidores/clientes y respeta todos los BCC incluso con EMAIL_TEST_MODE=true', async () => {
+    process.env.ALLOW_DEV_MOCK_AUTH = 'false';
+    process.env.EMAIL_ONLY_BCC = 'true';
+    process.env.EMAIL_TEST_MODE = 'true';
+    process.env.EMAIL_TEST_RECIPIENT = 'unico@donyeyo.com.ar';
+    process.env.INFORME_EMAIL_BCC = '';
+    process.env.DEVOLUCIONES_EMAIL_BCC = '';
+    emailService.internalTransporter = { sendMail: mockPrimarySendMail };
+    emailService.fallbackTransporter = null;
+
+    // Informe con lista dinámica de BCC -> envía a TODOS los BCC, no al cliente ni pisa con EMAIL_TEST_RECIPIENT
+    mockPrimarySendMail.mockResolvedValueOnce({ messageId: 'only-bcc-1' });
+    const infRes = await emailService.sendInformeCierreEmail({
+      hojaRuta: { Transaccionid: 1, Hoja_de_ruta: '25952' },
+      lugar: 'L1',
+      destinatario: { nombre: 'Distribuidor Real', email: 'dist@externo.com' },
+      bcc: 'a@donyeyo.com.ar,b@donyeyo.com.ar,c@donyeyo.com.ar',
+      clientesInformes: [{ Id_cliente: 1, Cliente: 'C1', retornables: {}, novedades: [], firmas: [] }]
+    });
+    expect(infRes).toEqual(expect.objectContaining({
+      sent: true,
+      suppressedClientEmails: true,
+      simulatedTest: false,
+      to: [],
+      bcc: ['a@donyeyo.com.ar', 'b@donyeyo.com.ar', 'c@donyeyo.com.ar']
+    }));
+    const infCall = mockPrimarySendMail.mock.calls[0][0];
+    expect(infCall.to).toBe('a@donyeyo.com.ar, b@donyeyo.com.ar, c@donyeyo.com.ar');
+    expect(infCall.subject).toContain('[PRUEBA BCC]');
+    expect(infCall.html).toContain('EMAIL_ONLY_BCC=true');
+    expect(infCall.html).toContain('dist@externo.com');
+
+    // Devolución con EMAIL_ONLY_BCC=true y EMAIL_TEST_MODE=false sin BCC -> omite envío
+    process.env.EMAIL_TEST_MODE = 'false';
+    const skipDev = await emailService.sendDevolucionComprobanteEmail({
+      hojaRuta: { Transaccionid: 1, Hoja_de_ruta: '25952' },
+      cliente: { nombre: 'Distribuidor Real', email: 'dist@externo.com' },
+      productos: [],
+      bcc: ''
+    });
+    expect(skipDev).toEqual(expect.objectContaining({
+      sent: false,
+      skipped: true,
+      reason: 'ONLY_BCC_SIN_DESTINATARIOS',
+      suppressedClientEmails: true
+    }));
+
+    const skipInf = await emailService.sendInformeCierreEmail({
+      hojaRuta: { Transaccionid: 1, Hoja_de_ruta: '25952' },
+      lugar: 'L1',
+      destinatario: { nombre: 'Distribuidor Real', email: 'dist@externo.com' },
+      bcc: '',
+      clientesInformes: []
+    });
+    expect(skipInf).toEqual(expect.objectContaining({
+      sent: false,
+      skipped: true,
+      reason: 'ONLY_BCC_SIN_DESTINATARIOS',
+      suppressedClientEmails: true
+    }));
+
+    // Devolución con EMAIL_ONLY_BCC=true y BCC -> envía solo a BCC
+    mockPrimarySendMail.mockResolvedValueOnce({ messageId: 'only-bcc-2' });
+    const devRes = await emailService.sendDevolucionComprobanteEmail({
+      hojaRuta: { Transaccionid: 1, Hoja_de_ruta: '25952' },
+      cliente: { nombre: 'Distribuidor Real', email: 'dist@externo.com' },
+      productos: [{ Producto: 'Leche', Cantidad: 2 }],
+      bcc: 'x@donyeyo.com.ar, y@donyeyo.com.ar'
+    });
+    expect(devRes).toEqual(expect.objectContaining({
+      sent: true,
+      suppressedClientEmails: true,
+      to: [],
+      bcc: ['x@donyeyo.com.ar', 'y@donyeyo.com.ar']
+    }));
+    const devCall = mockPrimarySendMail.mock.calls[1][0];
+    expect(devCall.to).toBe('x@donyeyo.com.ar, y@donyeyo.com.ar');
+    expect(devCall.html).toContain('EMAIL_ONLY_BCC=true');
+    delete process.env.EMAIL_ONLY_BCC;
+  });
 });
