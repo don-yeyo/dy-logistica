@@ -148,6 +148,28 @@ export function getLugaresDirtyMap(email, transaccionId) {
   return map;
 }
 
+export function markSectionVisited(email, transaccionId, section, lugar = '') {
+  if (!email || !transaccionId || !section) return;
+  const current = getHojaRutaDraft(email, transaccionId, lugar);
+  const visited = { ...(current.visitedSections || {}), [section]: true };
+  saveHojaRutaDraft(
+    email,
+    transaccionId,
+    {
+      ...current,
+      ...(lugar ? { lugarLabel: String(lugar).trim() } : {}),
+      visitedSections: visited,
+      updatedAt: Date.now()
+    },
+    lugar
+  );
+}
+
+export function getVisitedSections(email, transaccionId, lugar = '') {
+  const current = getHojaRutaDraft(email, transaccionId, lugar);
+  return current.visitedSections || {};
+}
+
 export function clearAllDrafts() {
   try {
     const keysToRemove = [];

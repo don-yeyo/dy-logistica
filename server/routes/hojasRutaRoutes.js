@@ -3,7 +3,12 @@ const router = express.Router();
 const hojasRutaController = require('../controllers/hojasRutaController');
 const { authMiddleware, requireRole } = require('../middlewares/authMiddleware');
 const { validateBody } = require('../middlewares/validate');
-const { novedadesSaveSchema, retornablesSaveSchema } = require('../validations/schemas');
+const {
+  novedadesSaveSchema,
+  retornablesSaveSchema,
+  cerrarInformeSchema,
+  reabrirClienteSchema
+} = require('../validations/schemas');
 
 // Todas las rutas operativas de la App Mobile son exclusivas del rol chofer
 router.use(authMiddleware, requireRole('chofer'));
@@ -24,5 +29,10 @@ router.get('/:transaccionId/retornables', hojasRutaController.getRetornablesByTr
 router.post('/:transaccionId/retornables', validateBody(retornablesSaveSchema), hojasRutaController.guardarRetornables);
 router.get('/:transaccionId/cajones', hojasRutaController.getCajonesByTransaccion);
 router.post('/:transaccionId/cajones', validateBody(retornablesSaveSchema), hojasRutaController.guardarCajones);
+
+// Estado, cierre y reapertura de informe por lugar/cliente
+router.get('/:transaccionId/estado-lugar', hojasRutaController.getEstadoLugar);
+router.post('/:transaccionId/cerrar-informe', validateBody(cerrarInformeSchema), hojasRutaController.cerrarInformeLugar);
+router.post('/:transaccionId/reabrir-cliente', validateBody(reabrirClienteSchema), hojasRutaController.reabrirClienteInforme);
 
 module.exports = router;

@@ -8166,3 +8166,13 @@ body {
 .dark-theme .firma-missing-pill {
   color: #fdba74;
 }
+
+/* ============================================================================
+   CIERRE DE INFORMES: BOTONES SEPARADOS PARA EVITAR TOQUES ACCIDENTALES
+   ============================================================================ */
+.close-report-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+}

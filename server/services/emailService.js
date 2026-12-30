@@ -343,6 +343,161 @@ class EmailService {
       bcc: bccList
     };
   }
+
+  async sendInformeCierreEmail({
+    hojaRuta,
+    lugar,
+    chofer,
+    destinatario,
+    bcc,
+    clientesInformes = [],
+    esCorreccion = false,
+    cambiosResumen = []
+  }) {
+    const destEmails = parseRecipientList(destinatario?.email);
+    const bccList = parseRecipientList(bcc ?? process.env.INFORME_EMAIL_BCC ?? process.env.DEVOLUCIONES_EMAIL_BCC);
+    const testMode =
+      cleanEnv(process.env.EMAIL_TEST_MODE).toLowerCase() === 'true' ||
+      cleanEnv(process.env.EMAIL_TEST_MODE) === '1';
+
+    if (destEmails.length === 0 && bccList.length === 0 && !testMode) {
+      return {
+        sent: false,
+        skipped: true,
+        reason: 'SIN_DESTINATARIOS',
+        to: [],
+        bcc: []
+      };
+    }
+
+    const nroHr = hojaRuta?.Hoja_de_ruta || hojaRuta?.Transaccionid || '-';
+    const lugarText = lugar || 'Según hoja de ruta';
+    const choferText = chofer?.nombre || chofer?.email || 'Chofer Don Yeyo';
+    const fechaText = new Date().toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires' });
+    const destNombre = destinatario?.nombre || lugarText;
+
+    const correctionBanner = esCorreccion
+      ? `
+        <div style="background:#fff7ed; border:2px solid #ea580c; color:#9a3412; padding:12px 14px; border-radius:8px; margin-bottom:16px; font-size:0.88rem;">
+          <strong>⚠️ CORRECCIÓN DE INFORME REABIERTO</strong>
+          ${cambiosResumen.length > 0
+            ? `<ul style="margin:6px 0 0 18px; padding:0;">${cambiosResumen.map((c) => `<li>${escapeHtml(c)}</li>`).join('')}</ul>`
+            : '<p style="margin:6px 0 0;">Este informe fue reabierto y vuelto a cerrar con modificaciones.</p>'}
+        </div>
+      `
+      : '';
+
+    const clientesHtml = (clientesInformes || [])
+      .map((ci) => {
+        const novRows = (ci.novedades || [])
+          .map(
+            (n) => `
+              <tr>
+                <td style="padding:6px 8px; border-bottom:1px solid #e2e8f0;">${escapeHtml(n.Tipo || '-')}</td>
+                <td style="padding:6px 8px; border-bottom:1px solid #e2e8f0;">${escapeHtml(n.Motivo_diferencia || `Cód. ${n.codigo_motivo_dif}`)}</td>
+                <td style="padding:6px 8px; border-bottom:1px solid #e2e8f0;">${escapeHtml(n.Producto || `#${n.Productoid}`)}</td>
+                <td style="padding:6px 8px; border-bottom:1px solid #e2e8f0; text-align:center; font-weight:700;">${escapeHtml(String(n.Cantidad ?? 0))}</td>
+                <td style="padding:6px 8px; border-bottom:1px solid #e2e8f0; text-align:center;">${escapeHtml(n.fecha_vencimiento ? String(n.fecha_vencimiento).slice(0, 10) : '-')}</td>
+              </tr>`
+          )
+          .join('');
+
+        const ret = ci.retornables || {};
+        const firmas = ci.firmas || [];
+        const firmasText = firmas.length > 0
+          ? firmas.map((f) => {
+              const s = f.Firmado_cliente && f.Firmado_distribuidor
+                ? 'Cliente y Distrib./Op.'
+                : f.Firmado_cliente
+                  ? 'Cliente'
+                  : f.Firmado_distribuidor
+                    ? 'Distrib./Op.'
+                    : 'Sin firma';
+              return `${f.Nro_remito || 'Remito'} (${s})`;
+            }).join(', ')
+          : 'Sin remitos registrados';
+
+        return `
+          <div style="border:1px solid #cbd5e1; border-radius:10px; overflow:hidden; margin-bottom:14px;">
+            <div style="background:#f1f5f9; padding:10px 14px; font-weight:700; color:#0d2c5c; font-size:0.95rem;">
+              Cliente: ${escapeHtml(ci.Cliente || `ID ${ci.Id_cliente}`)}
+            </div>
+            <div style="padding:12px 14px; font-size:0.84rem; color:#1e293b;">
+              <p style="margin:0 0 8px;">
+                <strong>Retornables:</strong>
+                Cajones Ent: ${escapeHtml(String(ret.cajones_entregados ?? 0))} / Dev: ${escapeHtml(String(ret.cajones_devueltos ?? 0))} (Dif: ${escapeHtml(String((ret.cajones_devueltos ?? 0) - (ret.cajones_entregados ?? 0)))})
+                &nbsp;|&nbsp;
+                Pallets Ent: ${escapeHtml(String(ret.pallets_entregados ?? 0))} / Dev: ${escapeHtml(String(ret.pallets_devueltos ?? 0))} (Dif: ${escapeHtml(String((ret.pallets_devueltos ?? 0) - (ret.pallets_entregados ?? 0)))})
+              </p>
+              <p style="margin:0 0 8px;"><strong>Remitos / Firmas:</strong> ${escapeHtml(firmasText)}</p>
+              ${novRows
+                ? `
+                  <table style="width:100%; border-collapse:collapse; font-size:0.82rem; margin-top:6px;">
+                    <thead>
+                      <tr style="background:#0d2c5c; color:#ffffff; text-align:left;">
+                        <th style="padding:6px 8px;">Tipo</th>
+                        <th style="padding:6px 8px;">Motivo</th>
+                        <th style="padding:6px 8px;">Producto</th>
+                        <th style="padding:6px 8px; text-align:center;">Cant.</th>
+                        <th style="padding:6px 8px; text-align:center;">Venc.</th>
+                      </tr>
+                    </thead>
+                    <tbody>${novRows}</tbody>
+                  </table>`
+                : '<p style="margin:4px 0 0; color:#64748b;">Sin novedades registradas.</p>'}
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    const headerHtml = this.getLogoHeaderHtml(
+      esCorreccion ? 'Informe de Entrega Corregido' : 'Informe de Entrega Cerrado',
+      `Hoja de Ruta #${nroHr} · ${lugarText}`
+    );
+
+    const html = `
+      <div style="font-family:'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width:680px; margin:auto; background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; overflow:hidden;">
+        ${headerHtml}
+        <div style="padding:22px 24px; color:#1e293b; line-height:1.5;">
+          ${correctionBanner}
+          <p style="margin-top:0;">Se confirma el cierre del informe de entrega para <strong>${escapeHtml(destNombre)}</strong>:</p>
+          <div style="background:#f8fafc; padding:12px 14px; border-radius:8px; margin-bottom:14px; font-size:0.88rem; border:1px solid #e2e8f0;">
+            <strong>Hoja de Ruta:</strong> ${escapeHtml(String(nroHr))}<br/>
+            <strong>Lugar de Entrega:</strong> ${escapeHtml(lugarText)}<br/>
+            <strong>Chofer / Transporte:</strong> ${escapeHtml(choferText)}<br/>
+            <strong>Fecha / Hora (AR):</strong> ${escapeHtml(fechaText)}
+            ${destEmails.length === 0 ? '<br/><span style="color:#b45309;"><strong>Aviso:</strong> El responsable del lugar no posee correo cargado; se remitió únicamente a copias internas (BCC).</span>' : ''}
+          </div>
+          ${clientesHtml}
+        </div>
+        <div style="background:#f8fafc; padding:12px 16px; text-align:center; font-size:0.78rem; color:#64748b; border-top:1px solid #e2e8f0;">
+          Don Yeyo S.A. · Informe automático generado por DY-LOGISTICA-APP
+        </div>
+      </div>
+    `;
+
+    const subjectPrefix = esCorreccion ? '[CORRECCIÓN] ' : '';
+    const toHeader = destEmails.length > 0 ? destEmails.join(', ') : bccList.join(', ');
+    const bccHeader = destEmails.length > 0 && bccList.length > 0 ? bccList.join(', ') : undefined;
+
+    const { info, simulatedTest } = await this.sendMail({
+      to: toHeader,
+      bcc: bccHeader,
+      subject: `${subjectPrefix}Informe de Entrega - Don Yeyo (HR #${nroHr} · ${lugarText})`,
+      html
+    });
+
+    return {
+      sent: true,
+      skipped: false,
+      simulatedTest,
+      sinEmailResponsable: destEmails.length === 0,
+      messageId: info?.messageId || null,
+      to: destEmails,
+      bcc: bccList
+    };
+  }
 }
 
 module.exports = {

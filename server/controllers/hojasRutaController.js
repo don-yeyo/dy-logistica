@@ -5,6 +5,7 @@ const {
   getCajonesTipos
 } = require('../config/v2Schema');
 const finnegansService = require('../services/finnegansService');
+const { emailService } = require('../services/emailService');
 
 const NON_NEGATIVE_INT_REGEX = /^\d+$/;
 const POSITIVE_INT_REGEX = /^[1-9]\d*$/;
@@ -955,12 +956,21 @@ async function getRetornablesByTransaccion(req, res) {
       });
     }
 
+    const tables = getV2Tables();
     const items = await queryRetornablesGrouped(hojaRuta.Transaccionid, cleanLugar);
+    const [infRows] = await pool.query(
+      `SELECT Id_cliente, estado, cantidad_cierres, cerrado_at, reabierto_at
+       FROM \`${tables.INFORMES_CLIENTE}\`
+       WHERE Transaccionid = ?
+         ${cleanLugar ? 'AND TRIM(Lugar_de_Entrega) COLLATE utf8mb4_0900_ai_ci = ? COLLATE utf8mb4_0900_ai_ci' : ''}`,
+      cleanLugar ? [hojaRuta.Transaccionid, cleanLugar] : [hojaRuta.Transaccionid]
+    );
     return res.json({
       ok: true,
       hoja_ruta: hojaRuta,
       lugar: cleanLugar || null,
       product_ids: getRetornableProductIds(),
+      informes_clientes: infRows || [],
       items
     });
   } catch (error) {
@@ -1249,6 +1259,437 @@ async function getProductosCliente(req, res) {
   }
 }
 
+function buildSnapshotDiff(prevSnap, nextSnap) {
+  const changes = [];
+  if (!prevSnap || typeof prevSnap !== 'object') return changes;
+
+  const prevRet = prevSnap.retornables || {};
+  const nextRet = nextSnap.retornables || {};
+  if (Number(prevRet.cajones_entregados || 0) !== Number(nextRet.cajones_entregados || 0)) {
+    changes.push(`${nextSnap.Cliente}: Cajones entregados ${prevRet.cajones_entregados || 0} → ${nextRet.cajones_entregados || 0}`);
+  }
+  if (Number(prevRet.cajones_devueltos || 0) !== Number(nextRet.cajones_devueltos || 0)) {
+    changes.push(`${nextSnap.Cliente}: Cajones devueltos ${prevRet.cajones_devueltos || 0} → ${nextRet.cajones_devueltos || 0}`);
+  }
+  if (Number(prevRet.pallets_entregados || 0) !== Number(nextRet.pallets_entregados || 0)) {
+    changes.push(`${nextSnap.Cliente}: Pallets entregados ${prevRet.pallets_entregados || 0} → ${nextRet.pallets_entregados || 0}`);
+  }
+  if (Number(prevRet.pallets_devueltos || 0) !== Number(nextRet.pallets_devueltos || 0)) {
+    changes.push(`${nextSnap.Cliente}: Pallets devueltos ${prevRet.pallets_devueltos || 0} → ${nextRet.pallets_devueltos || 0}`);
+  }
+
+  const prevNov = Array.isArray(prevSnap.novedades) ? prevSnap.novedades : [];
+  const nextNov = Array.isArray(nextSnap.novedades) ? nextSnap.novedades : [];
+  const novSig = (list) => list
+    .map((n) => `${n.Productoid}|${n.codigo_motivo_dif}|${n.Cantidad}|${n.fecha_vencimiento || ''}`)
+    .sort()
+    .join(';');
+  if (novSig(prevNov) !== novSig(nextNov)) {
+    changes.push(`${nextSnap.Cliente}: Se actualizaron las novedades (${prevNov.length} → ${nextNov.length} ítems)`);
+  }
+
+  const prevFir = Array.isArray(prevSnap.firmas) ? prevSnap.firmas : [];
+  const nextFir = Array.isArray(nextSnap.firmas) ? nextSnap.firmas : [];
+  const firSig = (list) => list
+    .map((f) => `${f.Nro_remito || f.Id_transaccion_remito}|${f.Firmado_cliente ? 1 : 0}|${f.Firmado_distribuidor ? 1 : 0}`)
+    .sort()
+    .join(';');
+  if (firSig(prevFir) !== firSig(nextFir)) {
+    changes.push(`${nextSnap.Cliente}: Se actualizaron los remitos/firmas (${prevFir.length} → ${nextFir.length} fotos)`);
+  }
+
+  return changes;
+}
+
+async function computeEstadoLugarData(transaccionId, cleanLugar) {
+  const tables = getV2Tables();
+  const [cierreRows] = await pool.query(
+    `SELECT estado, fecha_cierre, usuario_cierre FROM \`${tables.HOJA_RUTA_CIERRE}\` WHERE Transaccionid = ? LIMIT 1`,
+    [transaccionId]
+  );
+  const hojaRutaCerrada = cierreRows?.[0]?.estado === 'CERRADA';
+
+  const novData = await queryNovedadesData(transaccionId, cleanLugar);
+  const retItems = await queryRetornablesGrouped(transaccionId, cleanLugar);
+
+  const [remitoRows] = await pool.query(
+    `SELECT DISTINCT
+       ir.Id_etapa,
+       COALESCE(r.Organizacioniddestinatarioremito, e.Organizacionidoperador) AS Id_cliente,
+       ir.Id_transaccion_remito,
+       r.Numeroremito
+     FROM HOJA_RUTA_ITEM_REMITO ir
+     INNER JOIN HOJA_RUTA_ETAPA e ON e.Id_etapa = ir.Id_etapa
+     LEFT JOIN REMITO r ON r.Id_transaccion_remito = ir.Id_transaccion_remito
+     WHERE e.Transaccionid_hoja_de_ruta = ?
+       AND ir.Id_transaccion_remito IS NOT NULL
+       ${cleanLugar ? 'AND TRIM(e.Direccionentrega) COLLATE utf8mb4_0900_ai_ci = ? COLLATE utf8mb4_0900_ai_ci' : ''}`,
+    cleanLugar ? [transaccionId, cleanLugar] : [transaccionId]
+  );
+
+  const [firmaRows] = await pool.query(
+    `SELECT Id_remito_firmado, Id_etapa, Id_cliente, Id_transaccion_remito, Nro_remito,
+            Firmado_cliente, Firmado_distribuidor, Latitud, Longitud, Fecha_hora
+     FROM \`${tables.REMITOS_FIRMADOS}\`
+     WHERE Transaccionid = ?
+       ${cleanLugar ? 'AND TRIM(Lugar_de_Entrega) COLLATE utf8mb4_0900_ai_ci = ? COLLATE utf8mb4_0900_ai_ci' : ''}`,
+    cleanLugar ? [transaccionId, cleanLugar] : [transaccionId]
+  );
+
+  const [infRows] = await pool.query(
+    `SELECT Id_cliente, estado, cantidad_cierres, cerrado_at, reabierto_at, email_enviado_at, ultimo_snapshot_json
+     FROM \`${tables.INFORMES_CLIENTE}\`
+     WHERE Transaccionid = ?
+       ${cleanLugar ? 'AND TRIM(Lugar_de_Entrega) COLLATE utf8mb4_0900_ai_ci = ? COLLATE utf8mb4_0900_ai_ci' : ''}`,
+    cleanLugar ? [transaccionId, cleanLugar] : [transaccionId]
+  );
+
+  const infByClient = new Map((infRows || []).map((r) => [Number(r.Id_cliente), r]));
+  const retByClient = new Map();
+  for (const rt of retItems || []) {
+    retByClient.set(Number(rt.id_cliente || 0), rt);
+  }
+
+  const clientes = (novData.clientes_etapa || []).map((cli) => {
+    const cid = Number(cli.Id_cliente);
+    const inf = infByClient.get(cid);
+    const cliNovs = (novData.novedades || []).filter((n) => Number(n.Id_cliente) === cid);
+    const cliRet = retByClient.get(cid) || null;
+    const hasRetRow = Boolean(cliRet && (cliRet.id_remito_entrega || cliRet.id_remito_devolucion));
+    const cliRemitos = (remitoRows || []).filter(
+      (r) => Number(r.Id_cliente) === cid || (cli.Id_etapa && String(r.Id_etapa) === String(cli.Id_etapa))
+    );
+    const cliFirmas = (firmaRows || []).filter(
+      (f) => Number(f.Id_cliente) === cid || (cli.Id_etapa && String(f.Id_etapa) === String(cli.Id_etapa))
+    );
+
+    const coveredIds = new Set();
+    const coveredNros = new Set();
+    for (const f of cliFirmas) {
+      if (f.Id_transaccion_remito) coveredIds.add(Number(f.Id_transaccion_remito));
+      if (f.Nro_remito) coveredNros.add(String(f.Nro_remito).trim().toLowerCase());
+    }
+
+    const seenRem = new Set();
+    const remitosSinFoto = [];
+    for (const r of cliRemitos) {
+      const rid = Number(r.Id_transaccion_remito);
+      if (seenRem.has(rid)) continue;
+      seenRem.add(rid);
+      const nro = r.Numeroremito || String(rid);
+      const covered = coveredIds.has(rid) || coveredNros.has(String(nro).trim().toLowerCase());
+      if (!covered) {
+        remitosSinFoto.push({ Id_transaccion_remito: rid, Numeroremito: nro });
+      }
+    }
+
+    const sinRegistros = cliNovs.length === 0 && !hasRetRow && cliFirmas.length === 0;
+    return {
+      Id_cliente: cid,
+      Id_etapa: cli.Id_etapa || null,
+      Cliente: cli.Cliente || `Cliente #${cid}`,
+      Lugar_de_Entrega: cli.Lugar_de_Entrega || cleanLugar,
+      estado: inf?.estado || 'ABIERTO',
+      cantidad_cierres: Number(inf?.cantidad_cierres || 0),
+      reabierto_at: inf?.reabierto_at || null,
+      cerrado_at: inf?.cerrado_at || null,
+      email_enviado_at: inf?.email_enviado_at || null,
+      total_novedades: cliNovs.length,
+      has_retornables: hasRetRow,
+      total_remitos: seenRem.size,
+      total_firmas: cliFirmas.length,
+      remitos_sin_foto: remitosSinFoto,
+      sin_registros: sinRegistros,
+      _prev_snapshot: inf?.ultimo_snapshot_json || null,
+      _snapshot: {
+        Id_cliente: cid,
+        Cliente: cli.Cliente || `Cliente #${cid}`,
+        novedades: cliNovs.map((n) => ({
+          NovedadId: n.NovedadId,
+          Productoid: n.Productoid,
+          Producto: n.Producto,
+          Cantidad: n.Cantidad,
+          codigo_motivo_dif: n.codigo_motivo_dif,
+          Motivo_diferencia: n.Motivo_diferencia,
+          Tipo: n.Tipo,
+          fecha_vencimiento: n.fecha_vencimiento || null
+        })),
+        retornables: cliRet
+          ? {
+            cajones_entregados: Number(cliRet.cajones_entregados || 0),
+            cajones_devueltos: Number(cliRet.cajones_devueltos || 0),
+            pallets_entregados: Number(cliRet.pallets_entregados || 0),
+            pallets_devueltos: Number(cliRet.pallets_devueltos || 0)
+          }
+          : { cajones_entregados: 0, cajones_devueltos: 0, pallets_entregados: 0, pallets_devueltos: 0 },
+        firmas: cliFirmas.map((f) => ({
+          Id_remito_firmado: f.Id_remito_firmado,
+          Id_transaccion_remito: f.Id_transaccion_remito,
+          Nro_remito: f.Nro_remito,
+          Firmado_cliente: Boolean(f.Firmado_cliente),
+          Firmado_distribuidor: Boolean(f.Firmado_distribuidor)
+        }))
+      }
+    };
+  });
+
+  const remitosSinFotoGlobal = [];
+  for (const c of clientes) {
+    for (const r of c.remitos_sin_foto) {
+      remitosSinFotoGlobal.push(`Falta fotografía de Remito ${r.Numeroremito}`);
+    }
+  }
+
+  return {
+    hoja_ruta_cerrada: hojaRutaCerrada,
+    cierre_info: cierreRows?.[0] || null,
+    clientes,
+    remitos_sin_foto_mensajes: remitosSinFotoGlobal
+  };
+}
+
+/**
+ * Estado consolidado de cierre / completitud de un lugar de entrega.
+ */
+async function getEstadoLugar(req, res) {
+  try {
+    const { transaccionId } = req.params;
+    const cleanLugar = String(req.query.lugar || '').trim();
+    const hojaRuta = await findHojaRutaHeader(transaccionId, req.user);
+    if (!hojaRuta) {
+      return res.status(404).json({ ok: false, error: 'Hoja de ruta no encontrada o no asignada.' });
+    }
+    const estado = await computeEstadoLugarData(hojaRuta.Transaccionid, cleanLugar);
+    const clientesPublic = estado.clientes.map(({ _prev_snapshot, _snapshot, ...rest }) => rest);
+    return res.json({
+      ok: true,
+      hoja_ruta: hojaRuta,
+      lugar: cleanLugar || null,
+      hoja_ruta_cerrada: estado.hoja_ruta_cerrada,
+      clientes: clientesPublic,
+      remitos_sin_foto_mensajes: estado.remitos_sin_foto_mensajes
+    });
+  } catch (error) {
+    console.error(`[HojasRutaController.getEstadoLugar] Error: ${error.message}`);
+    return res.status(500).json({ ok: false, error: 'Error al obtener estado del lugar.', details: error.message });
+  }
+}
+
+/**
+ * Cierra el informe por cada cliente del lugar de entrega y envía correo al responsable + BCC.
+ */
+async function cerrarInformeLugar(req, res) {
+  try {
+    const tables = getV2Tables();
+    const { transaccionId } = req.params;
+    const cleanLugar = String(req.body?.lugar || '').trim();
+    const hojaRuta = await findHojaRutaHeader(transaccionId, req.user);
+    if (!hojaRuta) {
+      return res.status(404).json({ ok: false, error: 'Hoja de ruta no encontrada o no asignada.' });
+    }
+
+    const estado = await computeEstadoLugarData(hojaRuta.Transaccionid, cleanLugar);
+    if (estado.hoja_ruta_cerrada) {
+      return res.status(409).json({
+        ok: false,
+        error: 'Esta hoja de ruta ya fue cerrada en planta y no admite modificaciones.'
+      });
+    }
+
+    if (estado.remitos_sin_foto_mensajes.length > 0) {
+      return res.status(400).json({
+        ok: false,
+        error: estado.remitos_sin_foto_mensajes.join(' · '),
+        faltantes: estado.remitos_sin_foto_mensajes
+      });
+    }
+
+    const filterIds = Array.isArray(req.body?.clientes_ids) && req.body.clientes_ids.length > 0
+      ? new Set(req.body.clientes_ids.map((id) => Number(id)))
+      : null;
+
+    const targetClientes = estado.clientes.filter((c) => !filterIds || filterIds.has(c.Id_cliente));
+    if (targetClientes.length === 0) {
+      return res.status(400).json({ ok: false, error: 'No hay clientes en el lugar para cerrar.' });
+    }
+
+    let esCorreccion = false;
+    const cambiosResumen = [];
+
+    await withAuditConnection(req.user, async (conn) => {
+      await conn.beginTransaction();
+      try {
+        for (const c of targetClientes) {
+          if (c.cantidad_cierres >= 1) {
+            esCorreccion = true;
+            try {
+              const prevParsed = c._prev_snapshot ? JSON.parse(c._prev_snapshot) : null;
+              const diffLines = buildSnapshotDiff(prevParsed, c._snapshot);
+              cambiosResumen.push(...diffLines);
+            } catch {
+              cambiosResumen.push(`${c.Cliente}: Informe reabierto y actualizado.`);
+            }
+          }
+
+          await conn.query(
+            `INSERT INTO \`${tables.INFORMES_CLIENTE}\`
+               (Transaccionid, Id_etapa, Lugar_de_Entrega, Id_cliente, Cliente, estado, cantidad_cierres, cerrado_at, ultimo_snapshot_json, usuario_email)
+             VALUES (?, ?, ?, ?, ?, 'CERRADO', 1, NOW(), ?, ?)
+             ON DUPLICATE KEY UPDATE
+               Id_etapa = VALUES(Id_etapa),
+               Cliente = VALUES(Cliente),
+               estado = 'CERRADO',
+               cantidad_cierres = cantidad_cierres + 1,
+               cerrado_at = NOW(),
+               ultimo_snapshot_json = VALUES(ultimo_snapshot_json),
+               usuario_email = VALUES(usuario_email)`,
+            [
+              hojaRuta.Transaccionid,
+              c.Id_etapa,
+              cleanLugar,
+              c.Id_cliente,
+              c.Cliente,
+              JSON.stringify(c._snapshot),
+              req.user?.email || null
+            ]
+          );
+        }
+        await conn.commit();
+      } catch (txErr) {
+        await conn.rollback();
+        throw txErr;
+      }
+    });
+
+    // Resolver email del responsable del lugar (intermediario/operador o cliente final)
+    let destinatario = { nombre: cleanLugar, email: '' };
+    try {
+      const [opRows] = await pool.query(
+        `SELECT
+           o.Organizacionid,
+           o.Nombre,
+           COALESCE(NULLIF(TRIM(oe.email), ''), NULLIF(TRIM(o.EMail), '')) AS email_resuelto
+         FROM HOJA_RUTA_ETAPA e
+         INNER JOIN ORGANIZACION o ON o.Organizacionid = e.Organizacionidoperador
+         LEFT JOIN \`${tables.ORGANIZACION_EMAILS}\` oe ON oe.Organizacionid = o.Organizacionid
+         WHERE e.Transaccionid_hoja_de_ruta = ?
+           AND TRIM(e.Direccionentrega) COLLATE utf8mb4_0900_ai_ci = ? COLLATE utf8mb4_0900_ai_ci
+         ORDER BY e.Id_etapa ASC
+         LIMIT 1`,
+        [hojaRuta.Transaccionid, cleanLugar]
+      );
+      if (opRows?.[0]) {
+        destinatario = {
+          nombre: opRows[0].Nombre || cleanLugar,
+          email: opRows[0].email_resuelto || ''
+        };
+      }
+    } catch (destErr) {
+      console.warn(`[cerrarInformeLugar] No se pudo resolver destinatario: ${destErr.message}`);
+    }
+
+    // Resolver BCC desde configuración editable en Gestor Desktop o env var
+    let bcc = process.env.INFORME_EMAIL_BCC || process.env.DEVOLUCIONES_EMAIL_BCC || '';
+    try {
+      const [cfgRows] = await pool.query(
+        `SELECT valor FROM \`${tables.CONFIGURACION}\` WHERE clave = 'INFORME_EMAIL_BCC' LIMIT 1`
+      );
+      if (cfgRows?.[0]?.valor !== undefined && cfgRows[0].valor !== null && String(cfgRows[0].valor).trim() !== '') {
+        bcc = String(cfgRows[0].valor).trim();
+      }
+    } catch (cfgErr) {
+      console.warn(`[cerrarInformeLugar] No se pudo leer config BCC: ${cfgErr.message}`);
+    }
+
+    let emailResult = { sent: false, skipped: true };
+    try {
+      emailResult = await emailService.sendInformeCierreEmail({
+        hojaRuta,
+        lugar: cleanLugar,
+        chofer: req.user,
+        destinatario,
+        bcc,
+        clientesInformes: targetClientes.map((c) => c._snapshot),
+        esCorreccion,
+        cambiosResumen
+      });
+      if (emailResult.sent) {
+        const ids = targetClientes.map((c) => c.Id_cliente);
+        await pool.query(
+          `UPDATE \`${tables.INFORMES_CLIENTE}\`
+           SET email_enviado_at = NOW()
+           WHERE Transaccionid = ?
+             AND TRIM(Lugar_de_Entrega) COLLATE utf8mb4_0900_ai_ci = ? COLLATE utf8mb4_0900_ai_ci
+             AND Id_cliente IN (${ids.map(() => '?').join(',')})`,
+          [hojaRuta.Transaccionid, cleanLugar, ...ids]
+        );
+      }
+    } catch (mailErr) {
+      console.warn(`[cerrarInformeLugar] Error enviando correo (el informe quedó cerrado): ${mailErr.message}`);
+      emailResult = { sent: false, skipped: false, error: mailErr.message };
+    }
+
+    return res.json({
+      ok: true,
+      message: esCorreccion
+        ? 'Informe corregido y cerrado correctamente.'
+        : 'Informe cerrado y enviado correctamente.',
+      es_correccion: esCorreccion,
+      email_result: emailResult
+    });
+  } catch (error) {
+    console.error(`[HojasRutaController.cerrarInformeLugar] Error: ${error.message}`);
+    return res.status(500).json({ ok: false, error: 'Error al cerrar el informe.', details: error.message });
+  }
+}
+
+/**
+ * Reabre el informe de un cliente cerrado (solo si la Hoja de Ruta aún no fue cerrada en planta).
+ */
+async function reabrirClienteInforme(req, res) {
+  try {
+    const tables = getV2Tables();
+    const { transaccionId } = req.params;
+    const cleanLugar = String(req.body?.lugar || '').trim();
+    const idCliente = Number(req.body?.id_cliente);
+
+    if (!Number.isInteger(idCliente) || idCliente <= 0) {
+      return res.status(400).json({ ok: false, error: 'id_cliente inválido.' });
+    }
+
+    const hojaRuta = await findHojaRutaHeader(transaccionId, req.user);
+    if (!hojaRuta) {
+      return res.status(404).json({ ok: false, error: 'Hoja de ruta no encontrada o no asignada.' });
+    }
+
+    if (hojaRuta.estado_cierre === 'CERRADA') {
+      return res.status(409).json({
+        ok: false,
+        error: 'Esta hoja de ruta ya fue cerrada en planta y no puede reabrirse.'
+      });
+    }
+
+    await withAuditConnection(req.user, async (conn) => {
+      await conn.query(
+        `UPDATE \`${tables.INFORMES_CLIENTE}\`
+         SET estado = 'ABIERTO', reabierto_at = NOW(), usuario_email = ?
+         WHERE Transaccionid = ?
+           AND TRIM(Lugar_de_Entrega) COLLATE utf8mb4_0900_ai_ci = ? COLLATE utf8mb4_0900_ai_ci
+           AND Id_cliente = ?`,
+        [req.user?.email || null, hojaRuta.Transaccionid, cleanLugar, idCliente]
+      );
+    });
+
+    return res.json({
+      ok: true,
+      message: 'Informe del cliente reabierto. Recordá cerrarlo nuevamente para reenviar la corrección.'
+    });
+  } catch (error) {
+    console.error(`[HojasRutaController.reabrirClienteInforme] Error: ${error.message}`);
+    return res.status(500).json({ ok: false, error: 'Error al reabrir el cliente.', details: error.message });
+  }
+}
+
 module.exports = {
   getHojasDeRuta,
   getLugaresByTransaccion,
@@ -1258,5 +1699,8 @@ module.exports = {
   getRetornablesByTransaccion,
   guardarRetornables,
   getCajonesByTransaccion: getRetornablesByTransaccion,
-  guardarCajones: guardarRetornables
+  guardarCajones: guardarRetornables,
+  getEstadoLugar,
+  cerrarInformeLugar,
+  reabrirClienteInforme
 };

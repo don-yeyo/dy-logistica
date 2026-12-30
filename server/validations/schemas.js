@@ -61,6 +61,31 @@ const syncOfflineSchema = z.object({
   remitos: z.array(z.record(z.any())).optional()
 }).passthrough();
 
+const cerrarInformeSchema = z.object({
+  lugar: z.string({ required_error: 'El lugar de entrega es requerido.' }).trim().min(1),
+  clientes_ids: z.array(z.union([z.number(), z.string()])).optional()
+}).passthrough();
+
+const reabrirClienteSchema = z.object({
+  lugar: z.string({ required_error: 'El lugar de entrega es requerido.' }).trim().min(1),
+  id_cliente: z.union([z.number(), z.string()])
+}).passthrough();
+
+const recepcionPlantaSaveSchema = z.object({
+  devoluciones: z.array(z.record(z.any())).optional().default([]),
+  retornables: z.array(z.record(z.any())).optional().default([]),
+  observaciones: z.string().max(2000).optional().nullable(),
+  cerrar_hoja_ruta: z.boolean().optional().default(false)
+}).passthrough();
+
+const configuracionUpdateSchema = z.object({
+  valor: z.string().max(2000).optional().nullable()
+}).passthrough();
+
+const organizacionEmailSchema = z.object({
+  email: z.string().trim().max(255)
+}).passthrough();
+
 module.exports = {
   sugerenciaSchema,
   motivoNovedadUpdateSchema,
@@ -70,5 +95,10 @@ module.exports = {
   retornablesSaveSchema,
   firmaCreateSchema,
   firmaUpdateSchema,
-  syncOfflineSchema
+  syncOfflineSchema,
+  cerrarInformeSchema,
+  reabrirClienteSchema,
+  recepcionPlantaSaveSchema,
+  configuracionUpdateSchema,
+  organizacionEmailSchema
 };

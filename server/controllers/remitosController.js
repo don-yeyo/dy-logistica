@@ -417,6 +417,18 @@ async function getFirmasByEtapa(req, res) {
       firmasByEtapa.get(key).push(mapped);
     }
 
+    const [infRows] = await pool.query(
+      `SELECT Id_cliente, estado, cantidad_cierres, cerrado_at, reabierto_at
+       FROM \`${tables.INFORMES_CLIENTE}\`
+       WHERE Transaccionid = ?
+         ${cleanLugar ? 'AND TRIM(Lugar_de_Entrega) COLLATE utf8mb4_0900_ai_ci = ? COLLATE utf8mb4_0900_ai_ci' : ''}`,
+      cleanLugar ? [txId, cleanLugar] : [txId]
+    );
+    const [cierreRows] = await pool.query(
+      `SELECT estado FROM \`${tables.HOJA_RUTA_CIERRE}\` WHERE Transaccionid = ? LIMIT 1`,
+      [txId]
+    );
+
     const etapas = (etapaRows || []).map((et) => ({
       Id_etapa: et.Id_etapa,
       Lugar_de_Entrega: et.Lugar_de_Entrega || cleanLugar || '',
@@ -430,6 +442,8 @@ async function getFirmasByEtapa(req, res) {
       ok: true,
       transaccion_id: txId,
       lugar: cleanLugar || null,
+      estado_cierre: cierreRows?.[0]?.estado || 'PENDIENTE',
+      informes_clientes: infRows || [],
       etapas
     });
   } catch (error) {

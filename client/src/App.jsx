@@ -9,7 +9,7 @@ import SugerenciaModal from './components/SugerenciaModal';
 import AlertModal from './components/AlertModal';
 import OfflineBanner from './components/OfflineBanner';
 import UpdatePrompt from './components/UpdatePrompt';
-import { useBodyScrollLock } from './hooks/useBodyScrollLock';
+import { useBodyScrollLock, hasActiveOverlay } from './hooks/useBodyScrollLock';
 import HojasRutaPage from './pages/HojasRutaPage';
 import LugaresPage from './pages/LugaresPage';
 import NovedadesPage from './pages/NovedadesPage';
@@ -23,8 +23,13 @@ import AdminDevoluciones from './pages/admin/AdminDevoluciones';
 import AdminCajones from './pages/admin/AdminCajones';
 import AdminUsuarios from './pages/admin/AdminUsuarios';
 import AdminAuditoria from './pages/admin/AdminAuditoria';
-import { getDirtySummary } from './services/draftStorage';
+import {
+  getDirtySummary,
+  markSectionVisited,
+  getVisitedSections
+} from './services/draftStorage';
 import { saveDraftSection } from './services/draftSaver';
+import { fetchEstadoLugarHojaRuta, cerrarInformeLugar } from './services/api';
 import SaveFab from './components/SaveFab';
 import { RefreshCw, AlertTriangle } from 'lucide-react';
 
@@ -81,13 +86,16 @@ export default function App() {
   });
   const [reminderOpen, setReminderOpen] = useState(false);
   const [reminderResetTick, setReminderResetTick] = useState(0);
+  const [reminderDetails, setReminderDetails] = useState({ faltantes: [], clientesSinRegistro: [] });
+  const [saveModalOpen, setSaveModalOpen] = useState(false);
+  const [anyExternalOverlayOpen, setAnyExternalOverlayOpen] = useState(false);
   const [confirmingAll, setConfirmingAll] = useState(false);
   const [confirmingSections, setConfirmingSections] = useState([]);
   const [reminderErrorMsg, setReminderErrorMsg] = useState(null);
   const [reminderSuccessMsg, setReminderSuccessMsg] = useState(null);
   const reminderOverlayRef = useRef(null);
   const savingOverlayRef = useRef(null);
-  useBodyScrollLock(Boolean(reminderOpen || confirmingAll));
+  useBodyScrollLock(Boolean(reminderOpen || saveModalOpen || confirmingAll));
 
   const [adminTab, setAdminTab] = useState('dashboard');
   const [adminDetailTxId, setAdminDetailTxId] = useState(null);
@@ -131,12 +139,46 @@ export default function App() {
   }, [syncDirtySummary]);
 
   useEffect(() => {
+    const onOverlayChange = (e) => {
+      setAnyExternalOverlayOpen(Boolean(e.detail?.hasOpenOverlay));
+    };
+    setAnyExternalOverlayOpen(hasActiveOverlay());
+    window.addEventListener('dy-overlay-change', onOverlayChange);
+    return () => window.removeEventListener('dy-overlay-change', onOverlayChange);
+  }, []);
+
+  useEffect(() => {
+    if (
+      user?.rol === 'chofer' &&
+      user?.email &&
+      selectedHojaRuta?.Transaccionid &&
+      selectedLugar &&
+      ['novedades', 'retornables', 'firmas'].includes(currentScreen)
+    ) {
+      markSectionVisited(user.email, selectedHojaRuta.Transaccionid, currentScreen, selectedLugar);
+    }
+  }, [user?.rol, user?.email, selectedHojaRuta?.Transaccionid, selectedLugar, currentScreen]);
+
+  const anyModalVisible = Boolean(
+    anyExternalOverlayOpen ||
+    isDrawerOpen ||
+    isHelpOpen ||
+    isSugerenciaOpen ||
+    saveModalOpen ||
+    reminderOpen ||
+    confirmingAll ||
+    navWarning ||
+    reminderErrorMsg ||
+    reminderSuccessMsg
+  );
+
+  useEffect(() => {
     if (
       user?.rol !== 'chofer' ||
       !selectedHojaRuta?.Transaccionid ||
+      !selectedLugar ||
       !dirtySummary.anyDirty ||
-      reminderOpen ||
-      confirmingAll
+      anyModalVisible
     ) {
       return undefined;
     }
@@ -144,9 +186,45 @@ export default function App() {
     let timerId = null;
     let lastHighFreqResetAt = 0;
 
+    const openReminderWithStatus = async () => {
+      if (hasActiveOverlay()) {
+        resetInactivityTimer();
+        return;
+      }
+      const visited = getVisitedSections(user.email, selectedHojaRuta.Transaccionid, selectedLugar);
+      const faltantes = [];
+      let clientesSinRegistro = [];
+
+      if (!visited.novedades) faltantes.push('Revisar Novedades');
+      if (!visited.retornables) faltantes.push('Registrar Retornables');
+
+      if (navigator.onLine) {
+        try {
+          const estado = await fetchEstadoLugarHojaRuta(selectedHojaRuta.Transaccionid, selectedLugar);
+          if (estado?.ok) {
+            if (Array.isArray(estado.remitos_sin_foto_mensajes) && estado.remitos_sin_foto_mensajes.length > 0) {
+              faltantes.push(...estado.remitos_sin_foto_mensajes);
+            }
+            clientesSinRegistro = (estado.clientes || [])
+              .filter((c) => c.sin_registros)
+              .map((c) => c.Cliente);
+          }
+        } catch {
+          // Si falla la red al abrir el recordatorio, mostrar los pasos locales faltantes
+        }
+      }
+
+      if (hasActiveOverlay()) {
+        resetInactivityTimer();
+        return;
+      }
+      setReminderDetails({ faltantes, clientesSinRegistro });
+      setReminderOpen(true);
+    };
+
     const resetInactivityTimer = () => {
       if (timerId) clearTimeout(timerId);
-      timerId = setTimeout(() => setReminderOpen(true), UNSAVED_REMINDER_SECONDS * 1000);
+      timerId = setTimeout(openReminderWithStatus, UNSAVED_REMINDER_SECONDS * 1000);
     };
 
     const handleDiscreteActivity = () => resetInactivityTimer();
@@ -172,11 +250,12 @@ export default function App() {
     };
   }, [
     user?.rol,
+    user?.email,
     selectedHojaRuta?.Transaccionid,
+    selectedLugar,
     dirtySummary.anyDirty,
     dirtySummary.lastDirtyAt,
-    reminderOpen,
-    confirmingAll,
+    anyModalVisible,
     reminderResetTick
   ]);
 
@@ -213,18 +292,16 @@ export default function App() {
   const handleConfirmAllPending = async () => {
     if (!user?.email || !selectedHojaRuta?.Transaccionid || !selectedLugar) return;
     const sectionsToSave = [...dirtySummary.dirtySections];
-    if (sectionsToSave.length === 0) {
-      setReminderOpen(false);
-      return;
-    }
 
     try {
       setReminderOpen(false);
-      setConfirmingSections(sectionsToSave);
+      setSaveModalOpen(false);
+      setConfirmingSections(sectionsToSave.length > 0 ? sectionsToSave : ['cierre']);
       setConfirmingAll(true);
       setReminderErrorMsg(null);
       let anyOfflineQueued = false;
 
+      // 1. Guardar borradores pendientes (novedades / retornables)
       for (const sec of sectionsToSave) {
         try {
           const res = await saveDraftSection(sec, {
@@ -245,12 +322,58 @@ export default function App() {
         }
       }
 
-      const sectionListText = sectionsToSave.map((s) => SECTION_LABELS[s] || s).join(', ');
-      setReminderSuccessMsg(
-        anyOfflineQueued
-          ? `Sin conexión al servidor: los cambios (${sectionListText}) se guardaron localmente y se sincronizarán automáticamente.`
-          : `Se confirmaron correctamente los cambios pendientes (${sectionListText}).`
+      if (anyOfflineQueued || !navigator.onLine) {
+        setReminderSuccessMsg(
+          'Sin conexión al servidor: los cambios se guardaron localmente. Volvé a cerrar el informe cuando recuperes señal para enviar el correo.'
+        );
+        return;
+      }
+
+      // 2. Validar completitud antes de cerrar el informe del lugar
+      const visited = getVisitedSections(user.email, selectedHojaRuta.Transaccionid, selectedLugar);
+      const estado = await fetchEstadoLugarHojaRuta(selectedHojaRuta.Transaccionid, selectedLugar);
+      const faltantes = [];
+
+      const clientes = estado?.clientes || [];
+      const hasAnyNovDb = clientes.some((c) => Number(c.total_novedades || 0) > 0);
+      const hasAnyRetDb = clientes.some((c) => Boolean(c.has_retornables));
+
+      if (!visited.novedades && !hasAnyNovDb) {
+        faltantes.push('Pasar por la sección Novedades (aunque no haya novedades)');
+      }
+      if (!visited.retornables && !hasAnyRetDb) {
+        faltantes.push('Pasar por la sección Retornables y verificar cantidades');
+      }
+      if (Array.isArray(estado?.remitos_sin_foto_mensajes) && estado.remitos_sin_foto_mensajes.length > 0) {
+        faltantes.push(...estado.remitos_sin_foto_mensajes);
+      }
+
+      if (faltantes.length > 0) {
+        setReminderErrorMsg(`Existen pasos pendientes antes de cerrar el informe:\n• ${faltantes.join('\n• ')}`);
+        return;
+      }
+
+      // 3. Cerrar informe por cada cliente del lugar y enviar correo
+      const closeRes = await cerrarInformeLugar(selectedHojaRuta.Transaccionid, {
+        lugar: selectedLugar
+      });
+
+      window.dispatchEvent(
+        new CustomEvent('dy-draft-saved', {
+          detail: { transaccionId: selectedHojaRuta.Transaccionid, sections: ['cierre'], lugar: selectedLugar }
+        })
       );
+
+      const emailInfo = closeRes?.email_result;
+      const emailNote = emailInfo?.sent
+        ? (emailInfo.sinEmailResponsable
+          ? ' El responsable no tenía email cargado; se envió copia a los destinatarios internos (BCC).'
+          : ' Se envió el correo de confirmación al responsable y copias internas.')
+        : ' No se pudo enviar el correo en este momento, pero el informe quedó cerrado.';
+
+      setReminderSuccessMsg(`${closeRes?.message || 'Informe cerrado correctamente.'}${emailNote}`);
+    } catch (err) {
+      setReminderErrorMsg(err?.response?.data?.error || err?.message || 'No se pudo cerrar el informe.');
     } finally {
       setConfirmingAll(false);
       setConfirmingSections([]);
@@ -352,7 +475,7 @@ export default function App() {
   const showGlobalSaveFab =
     Boolean(selectedHojaRuta?.Transaccionid) &&
     Boolean(selectedLugar) &&
-    dirtySummary.anyDirty;
+    ['novedades', 'retornables', 'firmas'].includes(currentScreen);
 
   const mobileScreenLabels = {
     hojas_ruta: 'App Móvil · Inicio (Hojas de Ruta)',
@@ -465,9 +588,9 @@ export default function App() {
 
       {showGlobalSaveFab && (
         <SaveFab
-          onClick={handleConfirmAllPending}
+          onClick={() => setSaveModalOpen(true)}
           saving={confirmingAll}
-          title="Confirmar todos los cambios pendientes"
+          title="Guardar o cerrar el informe"
         />
       )}
 
@@ -479,6 +602,43 @@ export default function App() {
         dirtyModules={dirtySummary}
       />
 
+      {saveModalOpen && typeof document !== 'undefined' && createPortal(
+        <div className="modal-overlay">
+          <div
+            className="modal-card glass"
+            style={{ maxWidth: '400px', width: '92%', padding: '22px', textAlign: 'left', alignItems: 'stretch' }}
+          >
+            <h3 style={{ margin: '0 0 8px', fontSize: '1.08rem', color: 'var(--text)' }}>
+              Guardar informe de {selectedLugar}
+            </h3>
+            <p style={{ margin: '0 0 18px', fontSize: '0.88rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
+              Elegí si deseás cerrar el informe y enviarlo por correo, o continuar informando.
+            </p>
+            <div className="close-report-actions">
+              <button
+                type="button"
+                className="unsaved-btn-primary"
+                style={{ width: '100%', padding: '13px 16px' }}
+                disabled={confirmingAll}
+                onClick={handleConfirmAllPending}
+              >
+                Cerrar el informe y enviar
+              </button>
+              <button
+                type="button"
+                className="unsaved-btn-secondary"
+                style={{ width: '100%', padding: '13px 16px' }}
+                disabled={confirmingAll}
+                onClick={() => setSaveModalOpen(false)}
+              >
+                Continuar informando
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
       {reminderOpen && typeof document !== 'undefined' && createPortal(
         <div
           ref={reminderOverlayRef}
@@ -486,42 +646,65 @@ export default function App() {
         >
           <div
             className="modal-card glass"
-            style={{ maxWidth: '400px', width: '92%', padding: '20px', textAlign: 'left', alignItems: 'stretch' }}
+            style={{ maxWidth: '420px', width: '92%', padding: '22px', textAlign: 'left', alignItems: 'stretch' }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px' }}>
               <div style={{ width: 40, height: 40, borderRadius: '50%', background: 'rgba(245, 158, 11, 0.16)', color: '#d97706', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                 <AlertTriangle size={22} />
               </div>
               <h3 style={{ margin: 0, fontSize: '1.05rem', color: 'var(--text)' }}>
-                Informes sin confirmar
+                Informe pendiente de cierre
               </h3>
             </div>
-            <p style={{ margin: '4px 0 12px', fontSize: '0.88rem', color: 'var(--text-main)', lineHeight: 1.45 }}>
-              Tenés cambios cargados en{' '}
-              <strong>
-                {dirtySummary.dirtySections.map((s) => SECTION_LABELS[s] || s).join(', ')}
-              </strong>{' '}
-              que todavía no fueron confirmados en el sistema.
-            </p>
-            <div className="unsaved-modal-actions">
+            <div style={{ margin: '4px 0 16px', fontSize: '0.86rem', color: 'var(--text-main)', lineHeight: 1.45 }}>
+              {dirtySummary.dirtySections.length > 0 && (
+                <p style={{ margin: '0 0 8px' }}>
+                  Hay cambios sin confirmar en{' '}
+                  <strong>{dirtySummary.dirtySections.map((s) => SECTION_LABELS[s] || s).join(', ')}</strong>.
+                </p>
+              )}
+              {reminderDetails.faltantes.length > 0 && (
+                <div style={{ marginBottom: '8px' }}>
+                  <strong>Pasos faltantes:</strong>
+                  <ul style={{ margin: '4px 0 0 18px', padding: 0 }}>
+                    {reminderDetails.faltantes.map((f, idx) => (
+                      <li key={idx}>{f}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {reminderDetails.clientesSinRegistro.length > 0 && (
+                <div>
+                  <strong>Clientes sin registros aún:</strong>
+                  <ul style={{ margin: '4px 0 0 18px', padding: 0 }}>
+                    {reminderDetails.clientesSinRegistro.map((cli, idx) => (
+                      <li key={idx}>{cli}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+            <div className="close-report-actions">
+              <button
+                type="button"
+                className="unsaved-btn-primary"
+                style={{ width: '100%', padding: '13px 16px' }}
+                disabled={confirmingAll}
+                onClick={handleConfirmAllPending}
+              >
+                {confirmingAll ? 'Cerrando...' : 'Cerrar el informe y enviar'}
+              </button>
               <button
                 type="button"
                 className="unsaved-btn-secondary"
+                style={{ width: '100%', padding: '13px 16px' }}
                 disabled={confirmingAll}
                 onClick={() => {
                   setReminderOpen(false);
                   setReminderResetTick((t) => t + 1);
                 }}
               >
-                Seguir editando
-              </button>
-              <button
-                type="button"
-                className="unsaved-btn-primary"
-                disabled={confirmingAll}
-                onClick={handleConfirmAllPending}
-              >
-                {confirmingAll ? 'Confirmando...' : 'Confirmar ahora'}
+                Continuar informando
               </button>
             </div>
           </div>

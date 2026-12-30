@@ -10,7 +10,8 @@ import {
   createFirmaRemito,
   updateFirmaRemito,
   deleteFirmaRemito,
-  searchRemitoByCode
+  searchRemitoByCode,
+  reabrirClienteInforme
 } from '../services/api';
 import {
   cacheFirmasEtapa,
@@ -33,7 +34,8 @@ import {
   Inbox,
   CheckCircle2,
   Clock,
-  AlertTriangle
+  AlertTriangle,
+  Lock
 } from 'lucide-react';
 
 const GEO_TIMEOUT_MS = Math.max(
@@ -89,6 +91,10 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
   const cameraInputRef = useRef(null);
 
   const [etapas, setEtapas] = useState([]);
+  const [informesMap, setInformesMap] = useState({});
+  const [estadoCierre, setEstadoCierre] = useState('PENDIENTE');
+  const [reopenTarget, setReopenTarget] = useState(null);
+  const [reopening, setReopening] = useState(false);
   const [pendingOffline, setPendingOffline] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -109,7 +115,7 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
   const [editSigner, setEditSigner] = useState({ cliente: false, distribuidor: false });
   const [confirmDelete, setConfirmDelete] = useState(null);
 
-  useBodyScrollLock(Boolean(captureEtapa || lightboxFirma || editFirma || confirmDelete || missingPhotoWarning));
+  useBodyScrollLock(Boolean(captureEtapa || lightboxFirma || editFirma || confirmDelete || missingPhotoWarning || reopenTarget));
 
   const loadData = useCallback(async () => {
     if (!hojaRuta?.Transaccionid || !selectedLugar) return;
@@ -117,24 +123,42 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
       setLoading(true);
       setErrorMsg(null);
       let loadedEtapas = [];
+      let loadedInformes = [];
+      let loadedEstadoCierre = 'PENDIENTE';
 
       if (navigator.onLine) {
         try {
           const res = await fetchFirmasEtapa(hojaRuta.Transaccionid, selectedLugar);
           if (res && res.ok) {
             loadedEtapas = res.etapas || [];
+            loadedInformes = res.informes_clientes || [];
+            loadedEstadoCierre = res.estado_cierre || 'PENDIENTE';
             await cacheFirmasEtapa(hojaRuta.Transaccionid, res, selectedLugar);
           }
         } catch (apiErr) {
           console.warn('[FirmasPage] Error API, usando caché local:', apiErr.message);
           const cached = await getCachedFirmasEtapa(hojaRuta.Transaccionid, selectedLugar);
-          if (cached) loadedEtapas = cached.etapas || [];
-          else throw apiErr;
+          if (cached) {
+            loadedEtapas = cached.etapas || [];
+            loadedInformes = cached.informes_clientes || [];
+            loadedEstadoCierre = cached.estado_cierre || 'PENDIENTE';
+          } else throw apiErr;
         }
       } else {
         const cached = await getCachedFirmasEtapa(hojaRuta.Transaccionid, selectedLugar);
-        if (cached) loadedEtapas = cached.etapas || [];
+        if (cached) {
+          loadedEtapas = cached.etapas || [];
+          loadedInformes = cached.informes_clientes || [];
+          loadedEstadoCierre = cached.estado_cierre || 'PENDIENTE';
+        }
       }
+
+      const infMap = {};
+      for (const inf of loadedInformes) {
+        infMap[Number(inf.Id_cliente)] = inf;
+      }
+      setInformesMap(infMap);
+      setEstadoCierre(loadedEstadoCierre);
 
       const pending = await getPendingControls();
       const pendingFirmas = (pending || []).filter(
@@ -155,6 +179,40 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    const onExternalSaved = (e) => {
+      const sameTx = Number(e.detail?.transaccionId) === Number(hojaRuta?.Transaccionid);
+      if (sameTx && Array.isArray(e.detail?.sections) && e.detail.sections.includes('cierre')) {
+        loadData();
+      }
+    };
+    window.addEventListener('dy-draft-saved', onExternalSaved);
+    return () => window.removeEventListener('dy-draft-saved', onExternalSaved);
+  }, [hojaRuta?.Transaccionid, loadData]);
+
+  const handleConfirmReopen = async () => {
+    if (!reopenTarget || !hojaRuta?.Transaccionid) return;
+    try {
+      setReopening(true);
+      await reabrirClienteInforme(hojaRuta.Transaccionid, {
+        lugar: selectedLugar,
+        id_cliente: reopenTarget.Id_cliente
+      });
+      setReopenTarget(null);
+      window.dispatchEvent(
+        new CustomEvent('dy-draft-saved', {
+          detail: { transaccionId: hojaRuta.Transaccionid, sections: ['cierre'], lugar: selectedLugar }
+        })
+      );
+      await loadData();
+    } catch (err) {
+      setReopenTarget(null);
+      setErrorMsg(err.response?.data?.error || err.message || 'No se pudo reabrir el informe del cliente.');
+    } finally {
+      setReopening(false);
+    }
+  };
 
   const openCaptureModal = (etapa) => {
     setCaptureEtapa(etapa);
@@ -396,21 +454,45 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
           {etapas.map((etapa) => {
             const offlineHere = pendingOffline.filter((p) => String(p.Id_etapa) === String(etapa.Id_etapa));
             const missingRemitos = getMissingRemitosForEtapa(etapa);
+            const isClosed = informesMap[Number(etapa.Id_cliente)]?.estado === 'CERRADO';
 
             return (
-              <div key={etapa.Id_etapa} className="dev-client-card">
-                <div className="dev-client-header" style={{ cursor: 'default' }}>
+              <div
+                key={etapa.Id_etapa}
+                className={`dev-client-card ${isClosed ? 'client-card-closed' : ''}`}
+                style={isClosed ? { cursor: 'pointer' } : undefined}
+                onClick={() => {
+                  if (isClosed) {
+                    if (estadoCierre === 'CERRADA') {
+                      setErrorMsg('Esta hoja de ruta ya fue cerrada en planta y no puede reabrirse.');
+                    } else {
+                      setReopenTarget(etapa);
+                    }
+                  }
+                }}
+              >
+                <div className="dev-client-header" style={{ cursor: isClosed ? 'pointer' : 'default' }}>
                   <div style={{ textAlign: 'left', minWidth: 0 }}>
-                    <div className="dev-client-name">
+                    <div className="dev-client-name" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      {isClosed && <Lock size={14} />}
                       <strong>{etapa.Cliente}</strong>
                     </div>
                     <small style={{ color: 'var(--text-muted)' }}>{etapa.Lugar_de_Entrega}</small>
+                    {isClosed && (
+                      <div style={{ marginTop: 4 }}>
+                        <span className="client-closed-badge">Informe cerrado</span>
+                      </div>
+                    )}
                   </div>
                   <button
                     type="button"
                     className="admin-btn admin-btn-primary"
+                    disabled={isClosed}
                     style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}
-                    onClick={() => openCaptureModal(etapa)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (!isClosed) openCaptureModal(etapa);
+                    }}
                   >
                     <Camera size={16} />
                     <span>Fotografiar</span>
@@ -697,6 +779,21 @@ export default function FirmasPage({ hojaRuta, selectedLugar, onChangeLugar }) {
         loading={saving}
         onConfirm={handleConfirmDelete}
         onCancel={() => !saving && setConfirmDelete(null)}
+      />
+
+      <ConfirmModal
+        isOpen={Boolean(reopenTarget)}
+        title="¿Reabrir informe del cliente?"
+        message={
+          reopenTarget
+            ? `El informe de ${reopenTarget.Cliente} ya fue cerrado. ¿Deseás reabrirlo para modificar remitos o firmas y volver a enviarlo?`
+            : ''
+        }
+        confirmText="Reabrir informe"
+        cancelText="Cancelar"
+        loading={reopening}
+        onConfirm={handleConfirmReopen}
+        onCancel={() => !reopening && setReopenTarget(null)}
       />
     </div>
   );
