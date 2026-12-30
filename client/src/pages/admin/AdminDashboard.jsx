@@ -68,7 +68,16 @@ export default function AdminDashboard({ user, onOpenHojaRuta, onNavigateTab }) 
           </div>
           <div className="admin-kpi-body">
             <span className="admin-kpi-label">Balance de Cajones</span>
-            <strong className="admin-kpi-value">
+            <strong
+              className="admin-kpi-value"
+              style={{
+                color: Number(kpis.cajones_diferencia || 0) > 0
+                  ? '#15803d'
+                  : Number(kpis.cajones_diferencia || 0) < 0
+                    ? '#dc2626'
+                    : undefined
+              }}
+            >
               {Number(kpis.cajones_diferencia || 0) > 0 ? `+${kpis.cajones_diferencia}` : (kpis.cajones_diferencia ?? 0)}
             </strong>
             <span className="admin-kpi-foot">
@@ -83,7 +92,16 @@ export default function AdminDashboard({ user, onOpenHojaRuta, onNavigateTab }) 
           </div>
           <div className="admin-kpi-body">
             <span className="admin-kpi-label">Balance de Pallets</span>
-            <strong className="admin-kpi-value">
+            <strong
+              className="admin-kpi-value"
+              style={{
+                color: Number(kpis.pallets_diferencia || 0) > 0
+                  ? '#15803d'
+                  : Number(kpis.pallets_diferencia || 0) < 0
+                    ? '#dc2626'
+                    : undefined
+              }}
+            >
               {Number(kpis.pallets_diferencia || 0) > 0 ? `+${kpis.pallets_diferencia}` : (kpis.pallets_diferencia ?? 0)}
             </strong>
             <span className="admin-kpi-foot">

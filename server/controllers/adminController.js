@@ -134,10 +134,10 @@ async function getDashboard(req, res) {
         total_unidades_novedades: Number(novStats?.total_unidades_novedades || 0),
         cajones_entregados: cajEnt,
         cajones_devueltos: cajDev,
-        cajones_diferencia: cajEnt - cajDev,
+        cajones_diferencia: cajDev - cajEnt,
         pallets_entregados: palEnt,
         pallets_devueltos: palDev,
-        pallets_diferencia: palEnt - palDev,
+        pallets_diferencia: palDev - palEnt,
         total_firmas: Number(firmaStats?.total_firmas || 0),
         usuarios_por_rol: usuariosPorRol
       },
@@ -356,10 +356,10 @@ async function getHojaRutaDetalleAdmin(req, res) {
           ...c,
           cajones_entregados: ce,
           cajones_devueltos: cd,
-          diferencia_cajones: ce - cd,
+          diferencia_cajones: cd - ce,
           pallets_entregados: pe,
           pallets_devueltos: pd,
-          diferencia_pallets: pe - pd
+          diferencia_pallets: pd - pe
         };
       }),
       firmas: (firmaRows || []).map((f) => ({
@@ -608,11 +608,11 @@ async function getRetornablesAdmin(req, res) {
         ...r,
         cajones_entregados: ce,
         cajones_devueltos: cd,
-        diferencia_cajones: ce - cd,
-        diferencia: ce - cd,
+        diferencia_cajones: cd - ce,
+        diferencia: cd - ce,
         pallets_entregados: pe,
         pallets_devueltos: pd,
-        diferencia_pallets: pe - pd
+        diferencia_pallets: pd - pe
       };
     });
 

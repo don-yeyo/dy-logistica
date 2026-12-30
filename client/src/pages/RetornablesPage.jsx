@@ -104,15 +104,18 @@ export default function RetornablesPage({ hojaRuta, selectedLugar, onChangeLugar
     }
   };
 
-  const renderCounter = (item, field, label, colorClass) => {
+  const renderCounter = (item, field, labelDesktop, labelMobile, colorClass) => {
     const val = parseInt(item[field] || '0', 10) || 0;
     return (
       <div className={`cajon-counter-box ${colorClass}`}>
-        <span className="cajon-counter-label">{label}</span>
+        <span className="cajon-counter-label">
+          <span className="label-desktop">{labelDesktop}</span>
+          <span className="label-mobile">{labelMobile}</span>
+        </span>
         <div className="cajon-stepper">
           <button
             type="button"
-            aria-label={`Restar ${label} de ${item.Cliente}`}
+            aria-label={`Restar ${labelDesktop} de ${item.Cliente}`}
             onClick={() => updateField(item.localKey, field, String(Math.max(0, val - 1)))}
           >
             <Minus size={16} />
@@ -121,13 +124,13 @@ export default function RetornablesPage({ hojaRuta, selectedLugar, onChangeLugar
             type="number"
             min="0"
             step="1"
-            aria-label={`${label} de ${item.Cliente}`}
+            aria-label={`${labelDesktop} de ${item.Cliente}`}
             value={item[field]}
             onChange={(e) => updateField(item.localKey, field, e.target.value)}
           />
           <button
             type="button"
-            aria-label={`Sumar ${label} de ${item.Cliente}`}
+            aria-label={`Sumar ${labelDesktop} de ${item.Cliente}`}
             onClick={() => updateField(item.localKey, field, String(val + 1))}
           >
             <Plus size={16} />
@@ -170,8 +173,9 @@ export default function RetornablesPage({ hojaRuta, selectedLugar, onChangeLugar
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           {items.map((item) => {
-            const diffCaj = (parseInt(item.cajones_entregados || '0', 10) || 0) - (parseInt(item.cajones_devueltos || '0', 10) || 0);
-            const diffPal = (parseInt(item.pallets_entregados || '0', 10) || 0) - (parseInt(item.pallets_devueltos || '0', 10) || 0);
+            const diffCaj = (parseInt(item.cajones_devueltos || '0', 10) || 0) - (parseInt(item.cajones_entregados || '0', 10) || 0);
+            const diffPal = (parseInt(item.pallets_devueltos || '0', 10) || 0) - (parseInt(item.pallets_entregados || '0', 10) || 0);
+            const diffClass = (d) => (d > 0 ? 'positive' : d < 0 ? 'negative' : 'neutral');
             return (
               <div key={item.localKey} className="cajon-card">
                 <div className="cajon-card-header">
@@ -180,20 +184,20 @@ export default function RetornablesPage({ hojaRuta, selectedLugar, onChangeLugar
                     <div className="cajon-client-addr">{item.Lugar_de_Entrega}</div>
                   </div>
                   <div className="cajon-badges-col">
-                    <span className={`cajon-diff-pill ${diffCaj === 0 ? 'ok' : 'warn'}`}>
+                    <span className={`cajon-diff-pill ${diffClass(diffCaj)}`}>
                       Caj: {diffCaj > 0 ? `+${diffCaj}` : diffCaj}
                     </span>
-                    <span className={`cajon-diff-pill ${diffPal === 0 ? 'ok' : 'warn'}`}>
+                    <span className={`cajon-diff-pill ${diffClass(diffPal)}`}>
                       Pal: {diffPal > 0 ? `+${diffPal}` : diffPal}
                     </span>
                   </div>
                 </div>
 
                 <div className="cajon-counters-grid">
-                  {renderCounter(item, 'cajones_entregados', 'CAJONES ENTREGADOS', 'entregados')}
-                  {renderCounter(item, 'cajones_devueltos', 'CAJONES DEVUELTOS', 'devueltos')}
-                  {renderCounter(item, 'pallets_entregados', 'PALLETS ENTREGADOS', 'pallets-ent')}
-                  {renderCounter(item, 'pallets_devueltos', 'PALLETS DEVUELTOS', 'pallets-dev')}
+                  {renderCounter(item, 'cajones_entregados', 'CAJONES ENTREGADOS', 'Cajones entr.', 'entregados')}
+                  {renderCounter(item, 'cajones_devueltos', 'CAJONES DEVUELTOS', 'Cajones dev.', 'devueltos')}
+                  {renderCounter(item, 'pallets_entregados', 'PALLETS ENTREGADOS', 'Pallets entr.', 'pallets-ent')}
+                  {renderCounter(item, 'pallets_devueltos', 'PALLETS DEVUELTOS', 'Pallets dev.', 'pallets-dev')}
                 </div>
               </div>
             );

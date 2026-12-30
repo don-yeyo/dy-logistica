@@ -133,14 +133,14 @@ export default function AdminCajones() {
                       <td data-label="Caj. Ent.">{r.cajones_entregados ?? 0}</td>
                       <td data-label="Caj. Dev.">{r.cajones_devueltos ?? 0}</td>
                       <td data-label="Dif. Caj.">
-                        <span className={`admin-badge ${dc === 0 ? 'admin-badge-green' : 'admin-badge-amber'}`}>
+                        <span className={`admin-badge ${dc > 0 ? 'admin-badge-green' : dc < 0 ? 'admin-badge-red' : 'admin-badge-gray'}`}>
                           {dc > 0 ? `+${dc}` : dc}
                         </span>
                       </td>
                       <td data-label="Pal. Ent.">{r.pallets_entregados ?? 0}</td>
                       <td data-label="Pal. Dev.">{r.pallets_devueltos ?? 0}</td>
                       <td data-label="Dif. Pal.">
-                        <span className={`admin-badge ${dp === 0 ? 'admin-badge-green' : 'admin-badge-amber'}`}>
+                        <span className={`admin-badge ${dp > 0 ? 'admin-badge-green' : dp < 0 ? 'admin-badge-red' : 'admin-badge-gray'}`}>
                           {dp > 0 ? `+${dp}` : dp}
                         </span>
                       </td>

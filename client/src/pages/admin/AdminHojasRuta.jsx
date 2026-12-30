@@ -303,14 +303,14 @@ export default function AdminHojasRuta({ initialTransaccionId, onClearInitialTra
                                 <td data-label="Caj. Ent.">{c.cajones_entregados}</td>
                                 <td data-label="Caj. Dev.">{c.cajones_devueltos}</td>
                                 <td data-label="Dif. Caj.">
-                                  <span className={`admin-badge ${c.diferencia_cajones === 0 ? 'admin-badge-green' : 'admin-badge-amber'}`}>
+                                  <span className={`admin-badge ${c.diferencia_cajones > 0 ? 'admin-badge-green' : c.diferencia_cajones < 0 ? 'admin-badge-red' : 'admin-badge-gray'}`}>
                                     {c.diferencia_cajones > 0 ? `+${c.diferencia_cajones}` : c.diferencia_cajones}
                                   </span>
                                 </td>
                                 <td data-label="Pal. Ent.">{c.pallets_entregados}</td>
                                 <td data-label="Pal. Dev.">{c.pallets_devueltos}</td>
                                 <td data-label="Dif. Pal.">
-                                  <span className={`admin-badge ${c.diferencia_pallets === 0 ? 'admin-badge-green' : 'admin-badge-amber'}`}>
+                                  <span className={`admin-badge ${c.diferencia_pallets > 0 ? 'admin-badge-green' : c.diferencia_pallets < 0 ? 'admin-badge-red' : 'admin-badge-gray'}`}>
                                     {c.diferencia_pallets > 0 ? `+${c.diferencia_pallets}` : c.diferencia_pallets}
                                   </span>
                                 </td>

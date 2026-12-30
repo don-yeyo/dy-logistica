@@ -932,8 +932,8 @@ async function queryRetornablesGrouped(transaccionId, lugar = '') {
       }
     }
 
-    entry.diferencia_cajones = entry.cajones_entregados - entry.cajones_devueltos;
-    entry.diferencia_pallets = entry.pallets_entregados - entry.pallets_devueltos;
+    entry.diferencia_cajones = entry.cajones_devueltos - entry.cajones_entregados;
+    entry.diferencia_pallets = entry.pallets_devueltos - entry.pallets_entregados;
   }
 
   return Array.from(grouped.values());
